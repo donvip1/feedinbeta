@@ -9,9 +9,10 @@ import { notificationSounds } from '@/lib/notification-sounds';
 interface NotificationBellProps {
   onPanelOpen?: () => void;
   onPanelClose?: () => void;
+  className?: string; // Extra classes for the bell button (e.g. smaller hit area on phone widths)
 }
 
-export const NotificationBell = ({ onPanelOpen, onPanelClose }: NotificationBellProps) => {
+export const NotificationBell = ({ onPanelOpen, onPanelClose, className }: NotificationBellProps) => {
   const { user } = useAuth();
   const [unreadCount, setUnreadCount] = useState(0);
   const [showPanel, setShowPanel] = useState(false);
@@ -134,7 +135,7 @@ export const NotificationBell = ({ onPanelOpen, onPanelClose }: NotificationBell
           variant="ghost"
           size="icon"
           onClick={handleTogglePanel}
-          className="relative"
+          className={`relative ${className ?? ''}`}
         >
           <Bell className="w-5 h-5" />
           {unreadCount > 0 && (

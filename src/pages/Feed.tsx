@@ -67,6 +67,7 @@ const Feed = () => {
   ); // Fullscreen immersive mode
   const [showLiveViewer, setShowLiveViewer] = useState(false); // Fullscreen live content viewer
   const scrollTimeout = useRef<NodeJS.Timeout | null>(null);
+  const topBarHideTimer = useRef<NodeJS.Timeout | null>(null); // Immersive top-bar auto-hide (Flutter 2s delay)
   const lastScrollY = useRef(0);
   const { viewedPostIds, markAsViewed } = useViewedPosts();
   const initialViewedRef = useRef<string[]>([]);
@@ -655,6 +656,24 @@ const Feed = () => {
 
   // Note: Visibility change handler for feed rotation is now in the session key effect above
 
+  // Immersive fullscreen auto-hide (Flutter parity: the Flutter chrome state
+  // machine hides the top chrome 2s after a video starts playing, and the
+  // top bar is only part of the "full" chrome stage). While a video plays in
+  // immersive mode the top bar hides itself; it comes back on scroll-stop
+  // (existing handler above) or on tap (onImmersiveTap below), then hides
+  // again after 2s. Gated to the Videos tab — Photos/Live keep the bar,
+  // like Flutter's isImmersiveSurfaceActive gate. Desktop/non-immersive
+  // feeds never auto-hide the bar.
+  useEffect(() => {
+    if (!isImmersiveMode || activeTab !== 'videos' || !showNav) return;
+    topBarHideTimer.current = setTimeout(() => {
+      setShowNav(false);
+    }, 2000);
+    return () => {
+      if (topBarHideTimer.current) clearTimeout(topBarHideTimer.current);
+    };
+  }, [isImmersiveMode, activeTab, showNav]);
+
   useEffect(() => {
     if (authLoading) return;
     
@@ -757,33 +776,38 @@ const Feed = () => {
       
       {/* Feed top bar — mobile parity: feedIn logo | Videos / Photos / Live |
           search, notifications, overflow menu. It overlays the fullscreen
-          immersive video (z-[60]) and hides with the chrome while scrolling. */}
+          immersive video (z-[60]) and hides with the chrome while scrolling
+          or 2s after a video starts playing in immersive mode. On phone
+          widths it is one compact row (Flutter: 20px logo, 16px tabs,
+          24px icons, 12/6/4/8 padding) — smaller text/icons and tighter
+          gaps than desktop so logo, tabs and icons fit at 360px wide
+          without lapping over each other. */}
       <div className={cn(
         "fixed top-0 left-0 right-0 pt-safe-area pointer-events-none transition-all duration-300",
         isImmersiveMode ? "z-[60]" : "z-40",
         showNav ? "translate-y-0 opacity-100" : "-translate-y-full opacity-0"
       )}>
-          <div className="flex items-center justify-between px-4 py-3 pointer-events-auto">
+          <div className="flex items-center justify-between gap-2 px-3 py-2 sm:px-4 sm:py-3 pointer-events-auto">
             {/* Left - feedIn logo */}
             <button
               onClick={() => {
                 haptic('selection');
                 setActiveTab('videos');
               }}
-              className="text-xl font-extrabold tracking-tight text-white drop-shadow-lg"
+              className="shrink-0 whitespace-nowrap text-lg sm:text-xl font-extrabold tracking-tight text-white drop-shadow-lg"
               aria-label="FeedIn home"
             >
               feed<span className="text-pink-500">In</span>
             </button>
             
             {/* Centered Tabs */}
-            <div className="flex items-center gap-4">
+            <div className="flex min-w-0 shrink-0 items-center justify-center gap-2.5 sm:gap-4">
               <button
                 onClick={() => {
                   haptic('selection');
                   setActiveTab('videos');
                 }}
-                className={`text-sm font-semibold transition-all drop-shadow-lg border-b-2 pb-0.5 ${
+                className={`shrink-0 whitespace-nowrap text-[13px] sm:text-sm font-semibold transition-all drop-shadow-lg border-b-2 pb-0.5 ${
                   activeTab === 'videos'
                     ? 'text-white border-white'
                     : 'text-white/60 border-transparent'
@@ -796,7 +820,7 @@ const Feed = () => {
                   haptic('selection');
                   setActiveTab('photosText');
                 }}
-                className={`text-sm font-semibold transition-all drop-shadow-lg border-b-2 pb-0.5 ${
+                className={`shrink-0 whitespace-nowrap text-[13px] sm:text-sm font-semibold transition-all drop-shadow-lg border-b-2 pb-0.5 ${
                   activeTab === 'photosText'
                     ? 'text-white border-white'
                     : 'text-white/60 border-transparent'
@@ -811,45 +835,45 @@ const Feed = () => {
                   setActiveTab('live');
                 }}
                 className={cn(
-                  "text-sm font-semibold transition-all drop-shadow-lg flex items-center gap-1.5 border-b-2 pb-0.5",
+                  "shrink-0 whitespace-nowrap text-[13px] sm:text-sm font-semibold transition-all drop-shadow-lg flex items-center gap-1 sm:gap-1.5 border-b-2 pb-0.5",
                   activeTab === 'live' ? "text-white border-white" : "text-white/60 hover:text-white border-transparent"
                 )}
               >
-                <span className="relative flex h-2.5 w-2.5">
+                <span className="relative flex h-2 w-2 sm:h-2.5 sm:w-2.5">
                   {(liveCount || 0) > 0 ? (
                     <>
                       <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-destructive opacity-75"></span>
-                      <span className="relative inline-flex rounded-full h-2.5 w-2.5 bg-destructive"></span>
+                      <span className="relative inline-flex rounded-full h-2 w-2 sm:h-2.5 sm:w-2.5 bg-destructive"></span>
                     </>
                   ) : (
-                    <span className="relative inline-flex rounded-full h-2.5 w-2.5 bg-white/40"></span>
+                    <span className="relative inline-flex rounded-full h-2 w-2 sm:h-2.5 sm:w-2.5 bg-white/40"></span>
                   )}
                 </span>
                 Live
                 {(liveCount || 0) > 0 && (
-                  <span className="text-xs font-bold text-destructive">({liveCount})</span>
+                  <span className="hidden min-[400px]:inline text-xs font-bold text-destructive">({liveCount})</span>
                 )}
               </button>
             </div>
 
             {/* Right icons - Search, Notifications, overflow menu */}
-            <div className="flex items-center gap-1">
+            <div className="flex shrink-0 items-center gap-0.5 sm:gap-1">
               <Button
                 variant="ghost"
                 size="icon"
                 onClick={() => navigate('/feed/search')}
-                className="text-white/80 hover:text-white hover:bg-white/10"
+                className="h-8 w-8 sm:h-10 sm:w-10 text-white/80 hover:text-white hover:bg-white/10"
                 aria-label="Search"
               >
                 <Search className="w-5 h-5 drop-shadow-lg" />
               </Button>
-              <NotificationBell />
+              <NotificationBell className="h-8 w-8 sm:h-10 sm:w-10" />
               <DropdownMenu>
                 <DropdownMenuTrigger asChild>
                   <Button
                     variant="ghost"
                     size="icon"
-                    className="text-white/80 hover:text-white hover:bg-white/10"
+                    className="h-8 w-8 sm:h-10 sm:w-10 text-white/80 hover:text-white hover:bg-white/10"
                     aria-label="More options"
                   >
                     <MoreVertical className="w-5 h-5 drop-shadow-lg" />
@@ -983,6 +1007,7 @@ const Feed = () => {
                       globalMuted={globalMuted}
                       onGlobalMuteToggle={toggleGlobalMute}
                       onImmersiveModeChange={setIsImmersiveMode}
+                      onImmersiveTap={() => setShowNav(true)}
                       isGlobalImmersive={isImmersiveMode}
                     />
                   </div>
@@ -1010,6 +1035,7 @@ const Feed = () => {
                     globalMuted={globalMuted}
                     onGlobalMuteToggle={toggleGlobalMute}
                     onImmersiveModeChange={setIsImmersiveMode}
+                    onImmersiveTap={() => setShowNav(true)}
                     isGlobalImmersive={isImmersiveMode}
                   />
                 </div>
@@ -1021,10 +1047,11 @@ const Feed = () => {
       </SwipeableTabs>
 
       {/* Bottom bar — mobile parity: Feed, Chats, "+" create, Wallet, Profile.
-          It stays visible over the immersive video; only comments, the
-          creation sheet, or scrolling hide it. */}
+          It stays visible over the immersive video in both modes (as in the
+          mobile screenshots); only comments or the creation sheet hide it.
+          In non-immersive mode it still hides while scrolling (showNav). */}
       <BottomNav
-        hidden={isCommentsOpen || !showNav || postStep !== null}
+        hidden={isCommentsOpen || postStep !== null || (!isImmersiveMode && !showNav)}
         onCreateClick={handleCreatePost}
       />
 

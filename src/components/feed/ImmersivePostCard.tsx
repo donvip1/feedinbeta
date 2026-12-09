@@ -91,6 +91,7 @@ interface ImmersivePostCardProps {
   onGlobalMuteToggle?: () => void; // Callback to toggle global mute
   onImmersiveModeChange?: (isImmersive: boolean) => void; // Callback when entering/exiting fullscreen immersive mode
   isGlobalImmersive?: boolean; // Global immersive mode state from parent - persists across scrolling
+  onImmersiveTap?: () => void; // Parent chrome reveal: a tap on the video in immersive mode shows the top bar again
 }
 
 const ImmersivePostCard = memo(function ImmersivePostCard({ 
@@ -110,7 +111,8 @@ const ImmersivePostCard = memo(function ImmersivePostCard({
   globalMuted,
   onGlobalMuteToggle,
   onImmersiveModeChange,
-  isGlobalImmersive = false // Global immersive mode from parent
+  isGlobalImmersive = false, // Global immersive mode from parent
+  onImmersiveTap
 }: ImmersivePostCardProps) {
   const navigate = useNavigate();
   const { user } = useAuth();
@@ -488,6 +490,9 @@ const ImmersivePostCard = memo(function ImmersivePostCard({
     if (isImmersiveMode) {
       // In immersive mode, tap toggles UI visibility (not exit)
       toggleImmersiveUI();
+      // And reveals the parent top bar, which auto-hides again after 2s
+      // (Flutter chrome state machine parity).
+      onImmersiveTap?.();
     } else {
       // In normal mode, tapping anywhere enters fullscreen immersive mode
       enterImmersiveMode();
