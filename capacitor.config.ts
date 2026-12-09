@@ -4,11 +4,9 @@ const config: CapacitorConfig = {
   appId: 'app.lovable.f7064a339a9346e59524cff96641637c',
   appName: 'feedinbeta',
   webDir: 'dist',
-  // Development server configuration - comment this out for production builds
-  server: {
-    url: 'https://f7064a33-9a93-46e5-9524-cff96641637c.lovableproject.com?forceHideBadge=true',
-    cleartext: true
-  },
+  // No dev-server URL: production builds serve the bundled `dist` output.
+  // (A Lovable dev-server URL with cleartext was here before; removed on
+  // audit/unblocked-fixes — do not re-add a remote URL for release builds.)
   plugins: {
     SplashScreen: {
       launchShowDuration: 2000,
@@ -34,9 +32,9 @@ const config: CapacitorConfig = {
     },
   },
   android: {
-    allowMixedContent: true,
+    allowMixedContent: false,
     captureInput: true,
-    webContentsDebuggingEnabled: true,
+    webContentsDebuggingEnabled: false,
     backgroundColor: '#000000',
     // Note: For true background audio, add these to android/app/src/main/AndroidManifest.xml:
     // <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />

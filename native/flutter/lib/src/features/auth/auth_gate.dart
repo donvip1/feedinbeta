@@ -26,10 +26,12 @@ class AuthGate extends StatefulWidget {
 
   final FeedinServices services;
 
-  /// Injectable Google sign-in seam. `google_sign_in` is not wired yet, so when
-  /// this is null the button falls back to [defaultGoogleSignInHandler] (a
-  /// "coming soon" snackbar). Provide a real [GoogleSignInHandler] here later
-  /// and the login/signup layout stays exactly the same.
+  /// Injectable Google sign-in seam. Google sign-in IS wired: `feedin_app.dart`
+  /// passes a real handler built on `GoogleAuthService` (`google_sign_in` 7.x
+  /// `authenticate()` -> idToken -> Supabase `signInWithIdToken`), which still
+  /// needs the `GOOGLE_SERVER_CLIENT_ID` dart-define and the Google provider
+  /// enabled in Supabase. Only when this is null does the button fall back to
+  /// [defaultGoogleSignInHandler] (a "coming soon" snackbar).
   final GoogleSignInHandler? onGoogleSignIn;
 
   @override
