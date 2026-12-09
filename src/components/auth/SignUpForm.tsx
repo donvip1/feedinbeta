@@ -6,7 +6,6 @@ import { useToast } from '@/hooks/use-toast';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
-import { Separator } from '@/components/ui/separator';
 import { Loader2, Eye, EyeOff, Check, X, AtSign, User, Mail, Lock, Gift } from 'lucide-react';
 import { z } from 'zod';
 import { getOrCreateFingerprint } from '@/lib/device-fingerprint';
@@ -33,10 +32,11 @@ const signupSchema = z.object({
 
 interface SignUpFormProps {
   onEmailAlreadyExists?: (email: string) => void;
+  onSwitchToSignIn: () => void;
   referrerUsername?: string | null;
 }
 
-export const SignUpForm = ({ onEmailAlreadyExists, referrerUsername }: SignUpFormProps) => {
+export const SignUpForm = ({ onEmailAlreadyExists, onSwitchToSignIn, referrerUsername }: SignUpFormProps) => {
   const navigate = useNavigate();
   const { toast } = useToast();
   const [loading, setLoading] = useState(false);
@@ -297,86 +297,20 @@ export const SignUpForm = ({ onEmailAlreadyExists, referrerUsername }: SignUpFor
   const ValidationIcon = ({ valid, show }: { valid: boolean; show: boolean }) => {
     if (!show) return null;
     return valid ? (
-      <Check className="w-4 h-4 text-green-500" />
+      <Check className="w-4 h-4 text-white" />
     ) : (
-      <X className="w-4 h-4 text-destructive" />
+      <X className="w-4 h-4 text-[#FFE1E1]" />
     );
   };
 
   return (
     <form method="post" action="#" onSubmit={(e) => { e.preventDefault(); if (!loading && canSubmit) handleSignUp(); }} className="space-y-5">
-      {/* Google Sign Up Button */}
-      <Button
-        onClick={handleGoogleSignUp}
-        disabled={googleLoading || loading}
-        variant="outline"
-        className="w-full h-12 text-base font-medium border-2 hover:bg-accent transition-all duration-200"
-      >
-        {googleLoading ? (
-          <Loader2 className="mr-2 h-5 w-5 animate-spin" />
-        ) : (
-          <svg className="mr-2 h-5 w-5" viewBox="0 0 24 24">
-            <path
-              d="M22.56 12.25c0-.78-.07-1.53-.2-2.25H12v4.26h5.92c-.26 1.37-1.04 2.53-2.21 3.31v2.77h3.57c2.08-1.92 3.28-4.74 3.28-8.09z"
-              fill="#4285F4"
-            />
-            <path
-              d="M12 23c2.97 0 5.46-.98 7.28-2.66l-3.57-2.77c-.98.66-2.23 1.06-3.71 1.06-2.86 0-5.29-1.93-6.16-4.53H2.18v2.84C3.99 20.53 7.7 23 12 23z"
-              fill="#34A853"
-            />
-            <path
-              d="M5.84 14.09c-.22-.66-.35-1.36-.35-2.09s.13-1.43.35-2.09V7.07H2.18C1.43 8.55 1 10.22 1 12s.43 3.45 1.18 4.93l2.85-2.22.81-.62z"
-              fill="#FBBC05"
-            />
-            <path
-              d="M12 5.38c1.62 0 3.06.56 4.21 1.64l3.15-3.15C17.45 2.09 14.97 1 12 1 7.7 1 3.99 3.47 2.18 7.07l3.66 2.84c.87-2.6 3.3-4.53 6.16-4.53z"
-              fill="#EA4335"
-            />
-          </svg>
-        )}
-        Continue with Google
-      </Button>
-
-      <div className="relative">
-        <div className="absolute inset-0 flex items-center">
-          <Separator className="w-full" />
-        </div>
-        <div className="relative flex justify-center text-xs uppercase">
-          <span className="bg-card px-3 text-muted-foreground">
-            Or create account with email
-          </span>
-        </div>
-      </div>
-
-      {/* Email Input */}
-      <div className="space-y-2">
-        <Label htmlFor="signup-email" className="text-sm font-medium">Email</Label>
-        <div className="relative">
-          <Mail className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-muted-foreground" />
-          <Input
-            id="signup-email"
-            type="email"
-            placeholder="you@example.com"
-            value={formData.email}
-            onChange={(e) => setFormData({ ...formData, email: e.target.value })}
-            onBlur={() => setTouched({ ...touched, email: true })}
-            onKeyDown={handleKeyDown}
-            disabled={loading}
-            autoComplete="email"
-            className="pl-10 pr-10 h-11"
-          />
-          <div className="absolute right-3 top-1/2 -translate-y-1/2">
-            <ValidationIcon valid={emailValid} show={touched.email && formData.email.length > 0} />
-          </div>
-        </div>
-      </div>
-
-      {/* Display Name & Username Row */}
-      <div className="grid grid-cols-2 gap-3">
-        <div className="space-y-2">
-          <Label htmlFor="display-name" className="text-sm font-medium">Display Name</Label>
+      <div className="space-y-4">
+        {/* Display Name Input */}
+        <div className="space-y-1.5">
+          <Label htmlFor="display-name" className="text-[13px] font-bold text-white">Display Name</Label>
           <div className="relative">
-            <User className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-muted-foreground" />
+            <User className="absolute left-0 top-1/2 h-5 w-5 -translate-y-1/2 text-white/80" />
             <Input
               id="display-name"
               type="text"
@@ -387,18 +321,19 @@ export const SignUpForm = ({ onEmailAlreadyExists, referrerUsername }: SignUpFor
               onKeyDown={handleKeyDown}
               disabled={loading}
               autoComplete="name"
-              className="pl-10 pr-8 h-11"
+              className="h-12 rounded-none border-0 border-b border-white/25 bg-transparent pl-9 pr-8 text-base text-white placeholder:text-white/60 focus-visible:ring-0 focus-visible:ring-offset-0"
             />
-            <div className="absolute right-2 top-1/2 -translate-y-1/2">
+            <div className="absolute right-0 top-1/2 -translate-y-1/2">
               <ValidationIcon valid={displayNameValid} show={touched.displayName && formData.displayName.length > 0} />
             </div>
           </div>
         </div>
 
-        <div className="space-y-2">
-          <Label htmlFor="signup-username" className="text-sm font-medium">Username</Label>
+        {/* Username Input */}
+        <div className="space-y-1.5">
+          <Label htmlFor="signup-username" className="text-[13px] font-bold text-white">Username</Label>
           <div className="relative">
-            <AtSign className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-muted-foreground" />
+            <AtSign className="absolute left-0 top-1/2 h-5 w-5 -translate-y-1/2 text-white/80" />
             <Input
               id="signup-username"
               type="text"
@@ -409,143 +344,199 @@ export const SignUpForm = ({ onEmailAlreadyExists, referrerUsername }: SignUpFor
               onKeyDown={handleKeyDown}
               disabled={loading}
               autoComplete="username"
-              className="pl-10 pr-8 h-11"
+              className="h-12 rounded-none border-0 border-b border-white/25 bg-transparent pl-9 pr-8 text-base text-white placeholder:text-white/60 focus-visible:ring-0 focus-visible:ring-offset-0"
             />
-            <div className="absolute right-2 top-1/2 -translate-y-1/2">
+            <div className="absolute right-0 top-1/2 -translate-y-1/2">
               {checkingUsername ? (
-                <Loader2 className="w-4 h-4 animate-spin text-muted-foreground" />
+                <Loader2 className="w-4 h-4 animate-spin text-white/80" />
               ) : usernameAvailable === true ? (
-                <Check className="w-4 h-4 text-green-500" />
+                <Check className="w-4 h-4 text-white" />
               ) : usernameAvailable === false ? (
-                <X className="w-4 h-4 text-destructive" />
+                <X className="w-4 h-4 text-[#FFE1E1]" />
               ) : touched.username && usernameValid ? (
-                <Check className="w-4 h-4 text-green-500" />
+                <Check className="w-4 h-4 text-white" />
               ) : touched.username && formData.username.length > 0 ? (
-                <X className="w-4 h-4 text-destructive" />
+                <X className="w-4 h-4 text-[#FFE1E1]" />
               ) : null}
             </div>
           </div>
           {usernameAvailable === false && (
-            <p className="text-xs text-destructive">Username is taken</p>
+            <p className="text-xs font-semibold text-[#FFE1E1]">Username is taken</p>
           )}
         </div>
-      </div>
 
-      {/* Password Input */}
-      <div className="space-y-2">
-        <Label htmlFor="signup-password" className="text-sm font-medium">Password</Label>
-        <div className="relative">
-          <Lock className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-muted-foreground" />
-          <Input
-            id="signup-password"
-            type={showPassword ? 'text' : 'password'}
-            placeholder="Create a strong password"
-            value={formData.password}
-            onChange={(e) => setFormData({ ...formData, password: e.target.value })}
-            onBlur={() => setTouched({ ...touched, password: true })}
-            onKeyDown={handleKeyDown}
-            disabled={loading}
-            autoComplete="new-password"
-            className="pl-10 pr-10 h-11"
-          />
-          <button
-            type="button"
-            onClick={() => setShowPassword(!showPassword)}
-            className="absolute right-3 top-1/2 -translate-y-1/2 text-muted-foreground hover:text-foreground transition-colors"
-            tabIndex={-1}
-          >
-            {showPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
-          </button>
-        </div>
-
-        {/* Password Strength Bar */}
-        {formData.password && (
-          <div className="space-y-2 animate-fade-in">
-            <div className="flex gap-1">
-              {[1, 2, 3, 4, 5].map((level) => (
-                <div
-                  key={level}
-                  className={`h-1.5 flex-1 rounded-full transition-all duration-300 ${
-                    passwordStrength >= level
-                      ? passwordStrength <= 2
-                        ? 'bg-destructive'
-                        : passwordStrength <= 3
-                        ? 'bg-yellow-500'
-                        : 'bg-green-500'
-                      : 'bg-muted'
-                  }`}
-                />
-              ))}
-            </div>
-            <div className="flex flex-wrap gap-x-3 gap-y-1 text-xs">
-              {Object.entries(passwordChecks).map(([key, valid]) => (
-                <span 
-                  key={key} 
-                  className={`flex items-center gap-1 transition-colors ${valid ? 'text-green-500' : 'text-muted-foreground'}`}
-                >
-                  {valid ? <Check className="w-3 h-3" /> : <X className="w-3 h-3" />}
-                  {key === 'length' ? '8+ chars' : key === 'uppercase' ? 'A-Z' : key === 'lowercase' ? 'a-z' : key === 'number' ? '0-9' : 'Symbol'}
-                </span>
-              ))}
+        {/* Email Input */}
+        <div className="space-y-1.5">
+          <Label htmlFor="signup-email" className="text-[13px] font-bold text-white">Email</Label>
+          <div className="relative">
+            <Mail className="absolute left-0 top-1/2 h-5 w-5 -translate-y-1/2 text-white/80" />
+            <Input
+              id="signup-email"
+              type="email"
+              placeholder="you@example.com"
+              value={formData.email}
+              onChange={(e) => setFormData({ ...formData, email: e.target.value })}
+              onBlur={() => setTouched({ ...touched, email: true })}
+              onKeyDown={handleKeyDown}
+              disabled={loading}
+              autoComplete="email"
+              className="h-12 rounded-none border-0 border-b border-white/25 bg-transparent pl-9 pr-8 text-base text-white placeholder:text-white/60 focus-visible:ring-0 focus-visible:ring-offset-0"
+            />
+            <div className="absolute right-0 top-1/2 -translate-y-1/2">
+              <ValidationIcon valid={emailValid} show={touched.email && formData.email.length > 0} />
             </div>
           </div>
-        )}
-      </div>
-
-      {/* Confirm Password Input */}
-      <div className="space-y-2">
-        <Label htmlFor="confirm-password" className="text-sm font-medium">Confirm Password</Label>
-        <div className="relative">
-          <Lock className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-muted-foreground" />
-          <Input
-            id="confirm-password"
-            type={showConfirmPassword ? 'text' : 'password'}
-            placeholder="Confirm your password"
-            value={formData.confirmPassword}
-            onChange={(e) => setFormData({ ...formData, confirmPassword: e.target.value })}
-            onBlur={() => setTouched({ ...touched, confirmPassword: true })}
-            onKeyDown={handleKeyDown}
-            disabled={loading}
-            autoComplete="new-password"
-            className="pl-10 pr-10 h-11"
-          />
-          <button
-            type="button"
-            onClick={() => setShowConfirmPassword(!showConfirmPassword)}
-            className="absolute right-3 top-1/2 -translate-y-1/2 text-muted-foreground hover:text-foreground transition-colors"
-            tabIndex={-1}
-          >
-            {showConfirmPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
-          </button>
         </div>
-        {touched.confirmPassword && formData.confirmPassword && !passwordsMatch && (
-          <p className="text-xs text-destructive flex items-center gap-1">
-            <X className="w-3 h-3" /> Passwords don't match
-          </p>
-        )}
-        {passwordsMatch && formData.confirmPassword && (
-          <p className="text-xs text-green-500 flex items-center gap-1">
-            <Check className="w-3 h-3" /> Passwords match
-          </p>
-        )}
+
+        {/* Password Input */}
+        <div className="space-y-1.5">
+          <Label htmlFor="signup-password" className="text-[13px] font-bold text-white">Password</Label>
+          <div className="relative">
+            <Lock className="absolute left-0 top-1/2 h-5 w-5 -translate-y-1/2 text-white/80" />
+            <Input
+              id="signup-password"
+              type={showPassword ? 'text' : 'password'}
+              placeholder="Create a strong password"
+              value={formData.password}
+              onChange={(e) => setFormData({ ...formData, password: e.target.value })}
+              onBlur={() => setTouched({ ...touched, password: true })}
+              onKeyDown={handleKeyDown}
+              disabled={loading}
+              autoComplete="new-password"
+              className="h-12 rounded-none border-0 border-b border-white/25 bg-transparent pl-9 pr-10 text-base text-white placeholder:text-white/60 focus-visible:ring-0 focus-visible:ring-offset-0"
+            />
+            <button
+              type="button"
+              onClick={() => setShowPassword(!showPassword)}
+              className="absolute right-0 top-1/2 -translate-y-1/2 text-white/80 hover:text-white transition-colors"
+              tabIndex={-1}
+            >
+              {showPassword ? <EyeOff className="h-5 w-5" /> : <Eye className="h-5 w-5" />}
+            </button>
+          </div>
+
+          {/* Password Strength Bar */}
+          {formData.password && (
+            <div className="space-y-2 animate-fade-in pt-1">
+              <div className="flex gap-1">
+                {[1, 2, 3, 4, 5].map((level) => (
+                  <div
+                    key={level}
+                    className={`h-1.5 flex-1 rounded-full transition-all duration-300 ${
+                      passwordStrength >= level ? 'bg-white' : 'bg-white/25'
+                    }`}
+                  />
+                ))}
+              </div>
+              <div className="flex flex-wrap gap-x-3 gap-y-1 text-xs">
+                {Object.entries(passwordChecks).map(([key, valid]) => (
+                  <span
+                    key={key}
+                    className={`flex items-center gap-1 transition-colors ${valid ? 'text-white' : 'text-white/60'}`}
+                  >
+                    {valid ? <Check className="w-3 h-3" /> : <X className="w-3 h-3" />}
+                    {key === 'length' ? '8+ chars' : key === 'uppercase' ? 'A-Z' : key === 'lowercase' ? 'a-z' : key === 'number' ? '0-9' : 'Symbol'}
+                  </span>
+                ))}
+              </div>
+            </div>
+          )}
+        </div>
+
+        {/* Confirm Password Input */}
+        <div className="space-y-1.5">
+          <Label htmlFor="confirm-password" className="text-[13px] font-bold text-white">Confirm Password</Label>
+          <div className="relative">
+            <Lock className="absolute left-0 top-1/2 h-5 w-5 -translate-y-1/2 text-white/80" />
+            <Input
+              id="confirm-password"
+              type={showConfirmPassword ? 'text' : 'password'}
+              placeholder="Confirm your password"
+              value={formData.confirmPassword}
+              onChange={(e) => setFormData({ ...formData, confirmPassword: e.target.value })}
+              onBlur={() => setTouched({ ...touched, confirmPassword: true })}
+              onKeyDown={handleKeyDown}
+              disabled={loading}
+              autoComplete="new-password"
+              className="h-12 rounded-none border-0 border-b border-white/25 bg-transparent pl-9 pr-10 text-base text-white placeholder:text-white/60 focus-visible:ring-0 focus-visible:ring-offset-0"
+            />
+            <button
+              type="button"
+              onClick={() => setShowConfirmPassword(!showConfirmPassword)}
+              className="absolute right-0 top-1/2 -translate-y-1/2 text-white/80 hover:text-white transition-colors"
+              tabIndex={-1}
+            >
+              {showConfirmPassword ? <EyeOff className="h-5 w-5" /> : <Eye className="h-5 w-5" />}
+            </button>
+          </div>
+          {touched.confirmPassword && formData.confirmPassword && !passwordsMatch && (
+            <p className="text-xs font-semibold text-[#FFE1E1] flex items-center gap-1">
+              <X className="w-3 h-3" /> Passwords don&apos;t match
+            </p>
+          )}
+          {passwordsMatch && formData.confirmPassword && (
+            <p className="text-xs font-semibold text-white flex items-center gap-1">
+              <Check className="w-3 h-3" /> Passwords match
+            </p>
+          )}
+        </div>
+
+        {/* Submit Button */}
+        <Button
+          type="submit"
+          disabled={loading || !canSubmit}
+          className="h-[52px] w-full rounded-full bg-white text-base font-extrabold text-[#FF3D9A] shadow-[0_10px_24px_rgba(0,0,0,0.2)] hover:bg-white/90 disabled:opacity-60"
+        >
+          {loading ? (
+            <Loader2 className="h-[22px] w-[22px] animate-spin text-[#FF3D9A]" />
+          ) : (
+            'Create Account'
+          )}
+        </Button>
       </div>
 
-      {/* Submit Button */}
+      {/* Or divider */}
+      <div className="flex items-center gap-3">
+        <div className="h-px flex-1 bg-white/25" />
+        <span className="text-xs font-semibold text-white/60">or</span>
+        <div className="h-px flex-1 bg-white/25" />
+      </div>
+
+      {/* Google Sign Up Button */}
       <Button
-        type="submit"
-        disabled={loading || !canSubmit}
-        className="w-full h-12 text-base font-semibold bg-gradient-primary hover:shadow-glow transition-all duration-200"
+        type="button"
+        onClick={handleGoogleSignUp}
+        disabled={googleLoading || loading}
+        className="h-[52px] w-full rounded-full border border-white/25 bg-white/10 text-[15px] font-bold text-white hover:bg-white/20 disabled:opacity-60"
       >
-        {loading && <Loader2 className="mr-2 h-5 w-5 animate-spin" />}
-        Create Account
+        {googleLoading ? (
+          <Loader2 className="mr-2 h-5 w-5 animate-spin" />
+        ) : (
+          <span className="mr-3 flex h-[22px] w-[22px] items-center justify-center rounded-full bg-white text-[15px] font-extrabold leading-none text-[#4285F4]">
+            G
+          </span>
+        )}
+        Sign in with Google
       </Button>
 
+      {/* Switch to Sign In */}
+      <p className="pt-1 text-center text-[15px] text-white/80">
+        Already have an account?{' '}
+        <button
+          type="button"
+          onClick={onSwitchToSignIn}
+          className="text-[15px] font-extrabold text-white underline underline-offset-2 hover:text-white/80"
+        >
+          Sign In
+        </button>
+      </p>
+
       {/* Terms */}
-      <p className="text-xs text-center text-muted-foreground">
+      <p className="text-xs text-center text-white/70">
         By signing up, you agree to our{' '}
-        <a href="/terms" className="text-primary hover:underline">Terms of Service</a>
+        <a href="/terms" className="text-white underline underline-offset-2 hover:text-white/80">Terms of Service</a>
         {' '}and{' '}
-        <a href="/privacy" className="text-primary hover:underline">Privacy Policy</a>
+        <a href="/privacy" className="text-white underline underline-offset-2 hover:text-white/80">Privacy Policy</a>
       </p>
     </form>
   );

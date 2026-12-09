@@ -9,6 +9,13 @@
   overflow: hidden;
 }
 
+/* Full-bleed pink -> orange brand gradient behind the auth screens.
+   Matches the Flutter mobile app (AuthGradients.brand: #FF3D9A -> #FF7A45,
+   top-left to bottom-right). */
+.auth-brand-gradient {
+  background: linear-gradient(135deg, #FF3D9A 0%, #FF7A45 100%);
+}
+
 .auth-gradient::before {
   content: '';
   position: absolute;
