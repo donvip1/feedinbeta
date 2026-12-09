@@ -158,7 +158,7 @@ This is the single source of truth for the feedIn Flutter native rebuild. Keep t
 - [x] Wired Flutter message attachment upload/download materialization for native photo/video chat media.
 - [x] Connected Flutter to remote Notifications fetch/read/delete materialization.
 - [x] Added FCM token registration + payload/tap handling (verified on a real device — token registered to `push_subscriptions`).
-- [ ] Wire call navigation after call product flows are finalized.
+- [x] Wire call navigation after call product flows are finalized. (Verified in code 2026-12-09 on audit/unblocked-fixes: shared `CallController` in `FeedShell` with an app-wide incoming-call presenter pushing `CallScreen`; a real 2-device call is still pending.)
 - [x] Added production empty states for feed tabs, live, chats, conversations, notifications, and create drafts.
 - [x] Removed remaining visible demo/offline-preview/scaffold text from Supabase-configured builds.
 
@@ -189,11 +189,11 @@ navigation + DI, builds, and live-tests on device.
 
 - [ ] Credits / tokens (`features/wallet`): balance, buy credit packages, transaction history, gifting/sharing credits, subscription tiers, creator payouts (`user_credits`, `credit_packages`, `credit_transactions`, `subscription_tiers`, `user_subscriptions`, `creator_payouts`).
 - [ ] P2P section (`features/p2p`): peer-to-peer credit transfer / marketplace — web `src/components/p2p`, built on `credit_transactions`/`user_credits`.
-- [ ] Groups & message rooms (`features/groups`): group conversations + members, create/join — web `src/components/groups`, built on `conversations`/`conversation_participants`.
-- [ ] Live streaming (`features/live`): browse/watch streams + audio spaces, live chat, reactions, gifts, viewers — web `src/components/live` (`live_streams`, `live_spaces`, + related).
-- [ ] Calls (`features/calls`): 1:1 and group audio/video calling from chat — `group_calls`, `group_call_participants`, call schema in `20260624000600`. Signaling + UX native; real media transport (WebRTC/Agora/LiveKit) flagged for a follow-up dep + server-owned provider config.
-- [ ] Profile deepening (`features/profile`): fuller profile to match web (tabs, stats, sections).
-- [ ] Settings completion (`features/settings`): the missing settings sections from web (account, privacy, security, notifications, blocked, appearance, data, about, delete account).
+- [x] Groups & message rooms (`features/groups`): group conversations + members, create/join — web `src/components/groups`, built on `conversations`/`conversation_participants`. (Verified in code 2026-12-09 on audit/unblocked-fixes: `createGroup` + screens exist and are wired into `FeedShell`; live-device test still pending.)
+- [x] Live streaming (`features/live`): browse/watch streams + audio spaces, live chat, reactions, gifts, viewers — web `src/components/live` (`live_streams`, `live_spaces`, + related). (Verified in code 2026-12-09 on audit/unblocked-fixes: `LiveScreen`, host/viewer screens exist and are wired into `FeedShell`; live-device test still pending.)
+- [x] Calls (`features/calls`): 1:1 and group audio/video calling from chat — `group_calls`, `group_call_participants`, call schema in `20260624000600`. Signaling + UX native; real media transport (WebRTC/Agora/LiveKit) flagged for a follow-up dep + server-owned provider config. (Verified in code 2026-12-09 on audit/unblocked-fixes: `CallScreen`/`CallController` + `LiveKitCallMediaEngine` exist; the follow-up transport is done per Phase 9. A real 2-device call is still pending.)
+- [x] Profile deepening (`features/profile`): fuller profile to match web (tabs, stats, sections). (Verified in code 2026-12-09 on audit/unblocked-fixes: `ProfileScreen` with 4-tab Posts/Reels/Tagged/Saved + editor + username policy exist; live-device test still pending.)
+- [x] Settings completion (`features/settings`): the missing settings sections from web (account, privacy, security, notifications, blocked, appearance, data, about, delete account). (Verified in code 2026-12-09 on audit/unblocked-fixes: `SettingsScreen` with account/notifications/appearance/privacy/blocked/security/help-about cards + delete-account flow exist; live-device test still pending.)
 - [ ] Coordinator: integrate the feature modules into navigation + DI, build, and live-test on device.
 
 Server-owned constraint retained: payment processing, payouts, admin, and AI provider calls stay in server-owned code; the native app calls RPC/table contracts only.

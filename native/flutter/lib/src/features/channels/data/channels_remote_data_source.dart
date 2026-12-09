@@ -4,10 +4,15 @@ import 'channel_models.dart';
 
 /// Live backend access for the Telegram-style Channels feature.
 ///
-/// BACKEND MODEL (important): the channel tables DO NOT yet exist in the
-/// applied native migrations. This source is written against a clear, minimal
-/// schema (flagged in the module report) so it "just works" once the tables
-/// land, and degrades to honest empty / "coming soon" states until then:
+/// BACKEND MODEL: the channel tables exist in migration
+/// `20260630130100_native_channels.sql` (`public.channels`,
+/// `public.channel_subscribers`, `public.channel_posts`, with RLS and the
+/// subscriber-count trigger) and were verified live with two real users
+/// (see FEEDIN_NATIVE_BUILD_CHECKLIST.md, Phase 9). This source is written
+/// against that schema, and still degrades to honest empty / "coming soon"
+/// states if Supabase is unconfigured, there is no auth session, or the
+/// tables/columns are missing (e.g. the migration has not been applied to a
+/// given project) — PostgREST errors are caught and reads return empty:
 ///
 ///   * `public.channels`
 ///       id uuid pk, owner_id uuid -> profiles(id), name text, slug text unique,
