@@ -775,16 +775,21 @@ const Feed = () => {
       />
       
       {/* Feed top bar — mobile parity: feedIn logo | Videos / Photos / Live |
-          search, notifications, overflow menu. It overlays the fullscreen
-          immersive video (z-[60]) and hides with the chrome while scrolling
-          or 2s after a video starts playing in immersive mode. On phone
-          widths it is one compact row (Flutter: 20px logo, 16px tabs,
-          24px icons, 12/6/4/8 padding) — smaller text/icons and tighter
-          gaps than desktop so logo, tabs and icons fit at 360px wide
-          without lapping over each other. */}
+          search, notifications, overflow menu. In list mode (Photos, Live,
+          desktop Videos) it is a SOLID opaque bar (bg-black, like the
+          mobile app's dark header) so scrolling post captions, photos and
+          action rows can never show through it and collide with the logo,
+          tabs and icons — the previous transparent fixed header let feed
+          content show through mid-scroll. In immersive fullscreen it stays
+          transparent, floating over the playing video (z-[60]), and hides
+          with the chrome while scrolling or 2s after a video starts
+          playing. On phone widths it is one compact row (Flutter: 20px
+          logo, 16px tabs, 24px icons, 12/6/4/8 padding) — smaller
+          text/icons and tighter gaps than desktop so logo, tabs and icons
+          fit at 360px wide without lapping over each other. */}
       <div className={cn(
         "fixed top-0 left-0 right-0 pt-safe-area pointer-events-none transition-all duration-300",
-        isImmersiveMode ? "z-[60]" : "z-40",
+        isImmersiveMode ? "z-[60]" : "z-40 bg-black border-b border-white/10",
         showNav ? "translate-y-0 opacity-100" : "-translate-y-full opacity-0"
       )}>
           <div className="flex items-center justify-between gap-2 px-3 py-2 sm:px-4 sm:py-3 pointer-events-auto">
@@ -968,8 +973,12 @@ const Feed = () => {
           <FeedSkeleton />
         ) : displayPosts && displayPosts.length > 0 ? (
           <SectionErrorBoundary sectionName="Feed Posts" onRetry={() => refetch()}>
-            {/* Spacer to clear the fixed overlay header on all tabs */}
-            {activeTab !== 'videos' && <div className="h-16" />}
+            {/* Spacer to clear the fixed header in list mode: the header is
+                a solid opaque bar there, so the first post must start below
+                it instead of tucking underneath it. No spacer in immersive
+                fullscreen, where the header floats transparently over the
+                video and hides on its own. */}
+            {!isImmersiveMode && <div className="h-16" />}
 
             {displayPosts.map((post, index) => {
               const uniqueKey = post._cycleKey || post.id;
@@ -1019,6 +1028,8 @@ const Feed = () => {
           </SectionErrorBoundary>
         ) : isOffline && cachedPosts.length > 0 ? (
           <SectionErrorBoundary sectionName="Cached Posts" onRetry={() => {}}>
+            {/* Same header clearance as the main list (see above) */}
+            {!isImmersiveMode && <div className="h-16" />}
             {cachedPosts.map((post) => {
               const uniqueKey = (post as any)._cycleKey || post.id;
               return (
