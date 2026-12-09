@@ -611,15 +611,19 @@ const Feed = () => {
     const handleScroll = () => {
       const { scrollTop, scrollHeight, clientHeight } = container;
 
-      // Auto-hide the top/bottom chrome while scrolling between videos and
-      // reveal it shortly after scrolling stops (mobile parity).
-      setShowNav(false);
-      if (scrollTimeout.current) {
-        clearTimeout(scrollTimeout.current);
+      // In immersive fullscreen only, auto-hide the top/bottom chrome while
+      // scrolling between videos and reveal it shortly after scrolling
+      // stops (mobile parity). In normal (non-immersive) mode the header
+      // and bottom bar are pinned like the mobile app and never hide.
+      if (isImmersiveMode) {
+        setShowNav(false);
+        if (scrollTimeout.current) {
+          clearTimeout(scrollTimeout.current);
+        }
+        scrollTimeout.current = setTimeout(() => {
+          setShowNav(true);
+        }, 900);
       }
-      scrollTimeout.current = setTimeout(() => {
-        setShowNav(true);
-      }, 900);
 
       const isNearBottom = scrollTop + clientHeight >= scrollHeight - 500;
 
@@ -652,9 +656,16 @@ const Feed = () => {
       container.removeEventListener('scroll', handleScroll);
       if (debounceTimer) clearTimeout(debounceTimer);
     };
-  }, [isLoadingMore]);
+  }, [isLoadingMore, isImmersiveMode]);
 
   // Note: Visibility change handler for feed rotation is now in the session key effect above
+
+  // Pinned chrome in normal mode: whenever the feed leaves immersive
+  // fullscreen, make sure the header and bottom bar are visible again,
+  // in case the chrome was hidden when immersive mode ended.
+  useEffect(() => {
+    if (!isImmersiveMode) setShowNav(true);
+  }, [isImmersiveMode]);
 
   // Immersive fullscreen auto-hide (Flutter parity: the Flutter chrome state
   // machine hides the top chrome 2s after a video starts playing, and the
@@ -687,6 +698,10 @@ const Feed = () => {
 
   useEffect(() => {
     const handleScroll = () => {
+      // Pinned chrome in normal mode: the header and bottom bar never hide
+      // on scroll outside immersive fullscreen (mobile parity).
+      if (!isImmersiveMode) return;
+
       // Hide nav when user is interacting or scrolling
       if (isInteracting) {
         setShowNav(false);
@@ -717,16 +732,18 @@ const Feed = () => {
         clearTimeout(scrollTimeout.current);
       }
     };
-  }, [isInteracting]);
+  }, [isInteracting, isImmersiveMode]);
 
   const handleInteractionStart = () => {
     setIsInteracting(true);
-    setShowNav(false);
+    // Only immersive fullscreen hides the chrome on interaction; in normal
+    // mode the header and bottom bar stay pinned (mobile parity).
+    if (isImmersiveMode) setShowNav(false);
   };
 
   const handleInteractionEnd = () => {
     setIsInteracting(false);
-    setShowNav(true);
+    if (isImmersiveMode) setShowNav(true);
   };
 
   const handleCreatePost = () => {
@@ -1058,11 +1075,11 @@ const Feed = () => {
       </SwipeableTabs>
 
       {/* Bottom bar — mobile parity: Feed, Chats, "+" create, Wallet, Profile.
-          It stays visible over the immersive video in both modes (as in the
-          mobile screenshots); only comments or the creation sheet hide it.
-          In non-immersive mode it still hides while scrolling (showNav). */}
+          It stays visible while scrolling in normal mode (pinned, like the
+          mobile app) and over the immersive video in fullscreen; only
+          comments or the creation sheet hide it. */}
       <BottomNav
-        hidden={isCommentsOpen || postStep !== null || (!isImmersiveMode && !showNav)}
+        hidden={isCommentsOpen || postStep !== null}
         onCreateClick={handleCreatePost}
       />
 
