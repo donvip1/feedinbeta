@@ -1,11 +1,11 @@
-import { Home, Mail, User, Zap, Wallet, BookOpen } from 'lucide-react';
+import { Home, Mail, User, Plus, Wallet } from 'lucide-react';
 import { useNavigate, useLocation } from 'react-router-dom';
 import { Button } from '@/components/ui/button';
 import { Avatar, AvatarFallback, AvatarImage } from '@/components/ui/avatar';
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from '@/components/ui/tooltip';
 import { useAuth } from '@/hooks/useAuth';
 import { supabase } from '@/integrations/supabase/client';
-import { useEffect, useState, useCallback, useContext } from 'react';
+import { useEffect, useState, useCallback, useContext, Fragment } from 'react';
 import { useNativeFeatures } from '@/hooks/useNativeFeatures';
 import { UnreadBadge } from '@/components/shared/UnreadBadge';
 import { RefreshContext, RefreshContextType, RefreshPage } from '@/context/RefreshContext';
@@ -20,9 +20,12 @@ interface BottomNavProps {
   currentPage?: 'feed' | 'ai' | 'default';
   hidden?: boolean;
   transparent?: boolean;
+  // Called when the centre "+" create button is tapped. When omitted, the
+  // user is taken to the feed, which opens the creation sheet.
+  onCreateClick?: () => void;
 }
 
-export const BottomNav = ({ currentPage = 'default', hidden = false, transparent = true }: BottomNavProps) => {
+export const BottomNav = ({ currentPage = 'default', hidden = false, transparent = true, onCreateClick }: BottomNavProps) => {
   const navigate = useNavigate();
   const location = useLocation();
   const { user } = useAuth();
@@ -134,12 +137,14 @@ export const BottomNav = ({ currentPage = 'default', hidden = false, transparent
     }
   };
 
+  // Mobile parity: exactly the five slots of the Flutter app — Feed, Chats,
+  // centre "+" create, Wallet, Profile. Learn Tech and FeedAI are not in the
+  // mobile app, so they are no longer in the bottom bar (their pages/routes
+  // still exist and are reachable by direct URL).
   const navItems = [
-    { id: 'feed', label: 'Feeds', icon: Home, path: '/feed' },
+    { id: 'feed', label: 'Feed', icon: Home, path: '/feed' },
     { id: 'chats', label: 'Chats', icon: Mail, path: '/messages' },
     { id: 'wallet', label: 'Wallet', icon: Wallet, path: '/wallet' },
-    { id: 'learn', label: 'Learn Tech', icon: BookOpen, path: '/ai/learn' },
-    { id: 'ai', label: 'FeedAI', icon: Zap, path: '/ai/copilot' },
     { id: 'profile', label: 'Profile', icon: User, path: `/profile/${localStorage.getItem('currentUserId') || user?.id || ''}`, isProfile: true },
   ];
 
@@ -194,6 +199,18 @@ export const BottomNav = ({ currentPage = 'default', hidden = false, transparent
     }
   }, [haptic, navigate, isActive, refreshContext, markCategoryAsRead]);
 
+  // Centre "+" create button (mobile parity): opens the creation sheet when
+  // the feed provides it, otherwise takes the user to the feed, which opens
+  // the creation sheet from the navigation state.
+  const handleCreateClick = useCallback(() => {
+    haptic('light');
+    if (onCreateClick) {
+      onCreateClick();
+    } else {
+      navigate('/feed', { state: { openCreate: true } });
+    }
+  }, [haptic, navigate, onCreateClick]);
+
   return (
     <AnimatePresence>
       {!shouldHide && (
@@ -215,20 +232,21 @@ export const BottomNav = ({ currentPage = 'default', hidden = false, transparent
               }}
             >
         <div className="mx-4 md:mx-6">
-          <div className="flex items-center justify-between py-2">
+          <div className="flex items-end justify-between py-2">
              {navItems.map((item) => {
                const Icon = item.icon;
                const active = isActive(item.path);
                const isPressed = pressedId === item.id;
                const badgeCount = getNavBadgeCount(item.id);
                
-               // Dynamic colors based on transparent mode
+               // Dynamic colors based on transparent mode (mobile: active tab is pink)
                const textColor = transparent 
-                 ? (active ? 'text-white' : 'text-white/80 hover:text-white')
-                 : (active ? 'text-primary' : 'text-muted-foreground hover:text-foreground');
+                 ? (active ? 'text-pink-500' : 'text-white/80 hover:text-white')
+                 : (active ? 'text-pink-500' : 'text-muted-foreground hover:text-foreground');
                
                return (
-                 <Tooltip key={item.id}>
+                 <Fragment key={item.id}>
+                 <Tooltip>
                    <TooltipTrigger asChild>
                      <motion.div
                        whileTap={{ 
@@ -239,30 +257,31 @@ export const BottomNav = ({ currentPage = 'default', hidden = false, transparent
                          y: [0, -4, 0],
                          transition: { duration: 0.3, ease: "easeOut" }
                        } : {}}
-                       className="flex items-center justify-center"
+                       className="flex flex-1 items-center justify-center"
                      >
                        <button
                          onClick={() => handleNavClick(item.path, item.id)}
-                         className={`p-2 transition-all duration-150 touch-feedback ${textColor}`}
+                         className={`flex flex-col items-center gap-0.5 px-2 py-1 transition-all duration-150 touch-feedback ${textColor}`}
+                         aria-label={item.label}
                        >
                          {item.isProfile && avatarUrl ? (
                            <div className={`rounded-full transition-all duration-150 ${
                              active 
                                ? transparent 
-                                 ? 'ring-2 ring-white ring-offset-2 ring-offset-transparent' 
-                                 : 'ring-2 ring-primary ring-offset-2 ring-offset-background'
+                                 ? 'ring-2 ring-pink-500 ring-offset-2 ring-offset-transparent' 
+                                 : 'ring-2 ring-pink-500 ring-offset-2 ring-offset-background'
                                : ''
                            }`}>
-                             <Avatar className="w-10 h-10">
+                             <Avatar className="w-7 h-7">
                                <AvatarImage src={avatarUrl} />
-                               <AvatarFallback><Icon className="w-6 h-6" /></AvatarFallback>
+                               <AvatarFallback><Icon className="w-5 h-5" /></AvatarFallback>
                              </Avatar>
                            </div>
                          ) : (
                            <div className="relative flex items-center justify-center">
                               <Icon 
-                                size={27}
-                                strokeWidth={1.25}
+                                size={24}
+                                strokeWidth={1.5}
                                className={`transition-transform duration-150 ${active ? 'scale-110' : ''}`}
                              />
                              {badgeCount > 0 && (
@@ -270,6 +289,7 @@ export const BottomNav = ({ currentPage = 'default', hidden = false, transparent
                              )}
                            </div>
                          )}
+                         <span className="text-[10px] font-medium leading-none">{item.label}</span>
                        </button>
                      </motion.div>
                    </TooltipTrigger>
@@ -277,6 +297,20 @@ export const BottomNav = ({ currentPage = 'default', hidden = false, transparent
                      <p>{item.label}</p>
                    </TooltipContent>
                  </Tooltip>
+                 {/* Centre "+" create button, between Chats and Wallet (mobile parity) */}
+                 {item.id === 'chats' && (
+                   <div className="flex flex-1 items-center justify-center">
+                     <motion.button
+                       whileTap={{ scale: 0.85, transition: { type: "spring", stiffness: 400, damping: 17 } }}
+                       onClick={handleCreateClick}
+                       className="flex h-12 w-12 -translate-y-2 items-center justify-center rounded-2xl bg-gradient-to-br from-pink-500 to-violet-500 text-white shadow-lg shadow-pink-500/40 transition-transform hover:scale-105 active:scale-95"
+                       aria-label="Create post"
+                     >
+                       <Plus className="w-7 h-7" strokeWidth={2.5} />
+                     </motion.button>
+                   </div>
+                 )}
+                 </Fragment>
                );
              })}
           </div>
