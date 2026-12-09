@@ -138,7 +138,11 @@ const ImmersivePostCard = memo(function ImmersivePostCard({
   const [showControls, setShowControls] = useState(false); // Start hidden, only show after user taps
   // Use global immersive state if provided, allows all cards to stay in immersive mode when scrolling
   const isImmersiveMode = isGlobalImmersive;
-  const [showImmersiveUI, setShowImmersiveUI] = useState(false); // Toggle UI visibility while in immersive mode
+  // Mobile parity: when the feed opens in immersive mode (phone widths), the
+  // action rail (like / comment / gift / repost / share / mute) is visible
+  // right away. Previously it started hidden, so users saw no comment button
+  // on the fullscreen feed until they discovered tapping the video toggles it.
+  const [showImmersiveUI, setShowImmersiveUI] = useState(isGlobalImmersive); // Toggle UI visibility while in immersive mode
   const [showDraggableComments, setShowDraggableComments] = useState(false); // Draggable comments panel
   const [isLandscapeVideo, setIsLandscapeVideo] = useState(false);
   const [videoProgress, setVideoProgress] = useState(0); // Video progress 0-100
@@ -428,7 +432,7 @@ const ImmersivePostCard = memo(function ImmersivePostCard({
 
   // Enter immersive mode (fullscreen with minimal UI)
   const enterImmersiveMode = () => {
-    setShowImmersiveUI(false); // Start with UI hidden
+    setShowImmersiveUI(true); // Start with the action rail visible (mobile parity)
     onImmersiveModeChange?.(true); // Notify parent to set global immersive mode
     
     // In immersive mode, start playing if not already
@@ -1326,6 +1330,9 @@ const ImmersivePostCard = memo(function ImmersivePostCard({
                 {/* Comments - always visible */}
                 <button 
                   onClick={(e) => {
+                    // Stop the tap reaching the video underneath: without this
+                    // the tap also toggles immersive mode while the panel opens.
+                    e.stopPropagation();
                     if (isImmersiveMode) {
                       openImmersiveComments(e);
                     } else {

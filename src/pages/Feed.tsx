@@ -3,8 +3,8 @@ import { useNavigate, useLocation } from 'react-router-dom';
 import { useAuth } from '@/hooks/useAuth';
 import { useToast } from '@/hooks/use-toast';
 import { BottomNav } from '@/components/navigation/BottomNav';
-import { FloatingActionButton } from '@/components/navigation/FloatingActionButton';
-import { Search, Radio, Bell } from 'lucide-react';
+import { Search, Radio, MoreVertical } from 'lucide-react';
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@/components/ui/dropdown-menu';
 import { NotificationBell } from '@/components/notifications/NotificationBell';
 import { Button } from '@/components/ui/button';
 import { supabase } from '@/integrations/supabase/client';
@@ -60,7 +60,11 @@ const Feed = () => {
   const [isCommentsOpen, setIsCommentsOpen] = useState(false);
   const [isInteracting, setIsInteracting] = useState(false);
   const [showNav, setShowNav] = useState(true);
-  const [isImmersiveMode, setIsImmersiveMode] = useState(false); // Fullscreen immersive mode
+  // Mobile parity: on phone widths the feed opens in the fullscreen immersive
+  // mode, like the Flutter app. Desktop keeps the previous non-immersive feed.
+  const [isImmersiveMode, setIsImmersiveMode] = useState(
+    () => typeof window !== 'undefined' && window.innerWidth < 768
+  ); // Fullscreen immersive mode
   const [showLiveViewer, setShowLiveViewer] = useState(false); // Fullscreen live content viewer
   const scrollTimeout = useRef<NodeJS.Timeout | null>(null);
   const lastScrollY = useRef(0);
@@ -273,17 +277,22 @@ const Feed = () => {
       activeTab?: 'videos' | 'photosText' | 'live'; 
       scrollToTop?: boolean;
       preserveFeed?: boolean;
+      openCreate?: boolean;
     } | null;
     
     if (state?.activeTab) {
       setActiveTab(state.activeTab);
+    }
+    // Open the creation sheet when the bottom bar "+" was tapped elsewhere
+    if (state?.openCreate) {
+      setPostStep('selector');
     }
     if (state?.scrollToTop && scrollContainerRef.current) {
       scrollContainerRef.current.scrollTo({ top: 0, behavior: 'instant' });
     }
     // Note: preserveFeed is handled in the session key useEffect
     // Clear state after processing to prevent re-triggering
-    if (state?.activeTab || state?.scrollToTop) {
+    if (state?.activeTab || state?.scrollToTop || state?.openCreate) {
       window.history.replaceState({}, document.title);
     }
   }, [location.state]);
@@ -600,6 +609,17 @@ const Feed = () => {
 
     const handleScroll = () => {
       const { scrollTop, scrollHeight, clientHeight } = container;
+
+      // Auto-hide the top/bottom chrome while scrolling between videos and
+      // reveal it shortly after scrolling stops (mobile parity).
+      setShowNav(false);
+      if (scrollTimeout.current) {
+        clearTimeout(scrollTimeout.current);
+      }
+      scrollTimeout.current = setTimeout(() => {
+        setShowNav(true);
+      }, 900);
+
       const isNearBottom = scrollTop + clientHeight >= scrollHeight - 500;
 
       if (isNearBottom && allLoadedPostsRef.current.length > 0 && !isLoadingMore) {
@@ -735,26 +755,38 @@ const Feed = () => {
         onRetry={() => !isOffline && refetch()}
       />
       
-      {/* TikTok-style Overlay Navigation - Hidden in immersive mode */}
-      {!isImmersiveMode && (
-        <div className="fixed top-0 left-0 right-0 z-40 pt-safe-area pointer-events-none">
+      {/* Feed top bar — mobile parity: feedIn logo | Videos / Photos / Live |
+          search, notifications, overflow menu. It overlays the fullscreen
+          immersive video (z-[60]) and hides with the chrome while scrolling. */}
+      <div className={cn(
+        "fixed top-0 left-0 right-0 pt-safe-area pointer-events-none transition-all duration-300",
+        isImmersiveMode ? "z-[60]" : "z-40",
+        showNav ? "translate-y-0 opacity-100" : "-translate-y-full opacity-0"
+      )}>
           <div className="flex items-center justify-between px-4 py-3 pointer-events-auto">
-            {/* Left - Notification Bell */}
-            <div className="w-16 flex justify-start">
-              <NotificationBell />
-            </div>
+            {/* Left - feedIn logo */}
+            <button
+              onClick={() => {
+                haptic('selection');
+                setActiveTab('videos');
+              }}
+              className="text-xl font-extrabold tracking-tight text-white drop-shadow-lg"
+              aria-label="FeedIn home"
+            >
+              feed<span className="text-pink-500">In</span>
+            </button>
             
-            {/* Centered Tabs with transparent styling */}
-            <div className="flex items-center gap-4 relative">
+            {/* Centered Tabs */}
+            <div className="flex items-center gap-4">
               <button
                 onClick={() => {
                   haptic('selection');
                   setActiveTab('videos');
                 }}
-                className={`text-sm font-semibold transition-all drop-shadow-lg ${
+                className={`text-sm font-semibold transition-all drop-shadow-lg border-b-2 pb-0.5 ${
                   activeTab === 'videos'
-                    ? 'text-white'
-                    : 'text-white/60'
+                    ? 'text-white border-white'
+                    : 'text-white/60 border-transparent'
                 }`}
               >
                 Videos
@@ -764,23 +796,23 @@ const Feed = () => {
                   haptic('selection');
                   setActiveTab('photosText');
                 }}
-                className={`text-sm font-semibold transition-all drop-shadow-lg ${
+                className={`text-sm font-semibold transition-all drop-shadow-lg border-b-2 pb-0.5 ${
                   activeTab === 'photosText'
-                    ? 'text-white'
-                    : 'text-white/60'
+                    ? 'text-white border-white'
+                    : 'text-white/60 border-transparent'
                 }`}
               >
-                Photo+
+                Photos
               </button>
-              {/* Live Tab - Navigate to Live page */}
+              {/* Live Tab - switches to the in-feed Live tab (mobile parity) */}
               <button
                 onClick={() => {
                   haptic('selection');
-                  navigate('/live');
+                  setActiveTab('live');
                 }}
                 className={cn(
-                  "text-sm font-semibold transition-all drop-shadow-lg flex items-center gap-1.5",
-                  "text-white/60 hover:text-white"
+                  "text-sm font-semibold transition-all drop-shadow-lg flex items-center gap-1.5 border-b-2 pb-0.5",
+                  activeTab === 'live' ? "text-white border-white" : "text-white/60 hover:text-white border-transparent"
                 )}
               >
                 <span className="relative flex h-2.5 w-2.5">
@@ -798,31 +830,49 @@ const Feed = () => {
                   <span className="text-xs font-bold text-destructive">({liveCount})</span>
                 )}
               </button>
-              {/* Sliding tab indicator - only for Videos and Photo+ */}
-              <div 
-                className="absolute -bottom-1 h-0.5 bg-white transition-all duration-200 ease-out"
-                style={{ 
-                  width: activeTab === 'live' ? '0px' : activeTab === 'videos' ? '50px' : '55px',
-                  left: activeTab === 'videos' ? '0' : activeTab === 'photosText' ? '60px' : '0',
-                  opacity: activeTab === 'live' ? 0 : 1
-                }}
-              />
             </div>
 
-            {/* Right icon - Search only (Trending moved inside Search) */}
+            {/* Right icons - Search, Notifications, overflow menu */}
             <div className="flex items-center gap-1">
               <Button
                 variant="ghost"
                 size="icon"
                 onClick={() => navigate('/feed/search')}
                 className="text-white/80 hover:text-white hover:bg-white/10"
+                aria-label="Search"
               >
                 <Search className="w-5 h-5 drop-shadow-lg" />
               </Button>
+              <NotificationBell />
+              <DropdownMenu>
+                <DropdownMenuTrigger asChild>
+                  <Button
+                    variant="ghost"
+                    size="icon"
+                    className="text-white/80 hover:text-white hover:bg-white/10"
+                    aria-label="More options"
+                  >
+                    <MoreVertical className="w-5 h-5 drop-shadow-lg" />
+                  </Button>
+                </DropdownMenuTrigger>
+                <DropdownMenuContent align="end">
+                  <DropdownMenuItem onClick={() => user && navigate(`/profile/${user.id}`)}>
+                    My Profile
+                  </DropdownMenuItem>
+                  <DropdownMenuItem onClick={() => navigate('/groups')}>
+                    Groups
+                  </DropdownMenuItem>
+                  <DropdownMenuItem onClick={() => navigate('/settings')}>
+                    Settings
+                  </DropdownMenuItem>
+                  <DropdownMenuItem onClick={() => navigate('/settings/help')}>
+                    Help &amp; Support
+                  </DropdownMenuItem>
+                </DropdownMenuContent>
+              </DropdownMenu>
             </div>
           </div>
         </div>
-      )}
 
       <SwipeableTabs
         activeIndex={activeTabIndex}
@@ -970,12 +1020,12 @@ const Feed = () => {
         </div>
       </SwipeableTabs>
 
-      <BottomNav hidden={isCommentsOpen || !showNav || postStep !== null || isImmersiveMode} />
-      
-      {/* Quick Action Button - positioned below feed cards */}
-      <FloatingActionButton 
-        onClick={handleCreatePost}
-        hidden={isCommentsOpen || !showNav || postStep !== null || isImmersiveMode}
+      {/* Bottom bar — mobile parity: Feed, Chats, "+" create, Wallet, Profile.
+          It stays visible over the immersive video; only comments, the
+          creation sheet, or scrolling hide it. */}
+      <BottomNav
+        hidden={isCommentsOpen || !showNav || postStep !== null}
+        onCreateClick={handleCreatePost}
       />
 
       {/* Native Creation Sheet */}
