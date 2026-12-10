@@ -90,7 +90,7 @@ dependencies:
   flutter_riverpod: ^2.6.1
   gal: ^2.3.3
   package_info_plus: ^9.0.1
-  open_file_plus: ^3.4.1+1
+  open_filex: ^5.0.0
 
 dev_dependencies:
   flutter_test:

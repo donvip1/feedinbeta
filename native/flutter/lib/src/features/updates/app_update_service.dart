@@ -2,7 +2,7 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
-import 'package:open_file_plus/open_file_plus.dart';
+import 'package:open_filex/open_filex.dart';
 import 'package:package_info_plus/package_info_plus.dart';
 import 'package:path_provider/path_provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -316,10 +316,12 @@ class AppUpdateService {
   }
 
   static Future<bool> _installApk(String path) async {
-    // open_file_plus fires the ACTION_VIEW install intent for the APK via
+    // open_filex fires the ACTION_VIEW install intent for the APK via
     // its FileProvider. On Android 8+ the system shows the one-time
     // "allow install unknown apps for feedIn" prompt itself when needed.
-    final result = await OpenFile.open(
+    // (open_file_plus was dropped: its 3.4.1+1 Android code still uses the
+    // removed v1 plugin Registrar API and fails the release build.)
+    final result = await OpenFilex.open(
       path,
       type: 'application/vnd.android.package-archive',
     );
