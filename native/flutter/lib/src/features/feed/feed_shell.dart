@@ -1627,6 +1627,19 @@ class _FeedScreenState extends State<FeedScreen> with RouteAware {
         }
       },
       onOpenUserProfile: widget.onOpenUserProfile,
+      onSearchMentions: (query) async {
+        final results = await widget.feedRepository.search(query, limit: 8);
+        return results.people
+            .map(
+              (person) => MentionSuggestion(
+                userId: person.userId,
+                displayName: person.displayName,
+                username: person.handle,
+                avatarUrl: person.avatarUrl,
+              ),
+            )
+            .toList();
+      },
       currentUserId: widget.currentUserId,
     );
   }

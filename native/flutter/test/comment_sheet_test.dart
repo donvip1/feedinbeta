@@ -209,4 +209,252 @@ void main() {
     expect(find.byIcon(Icons.favorite_rounded), findsOneWidget);
     expect(find.text('1'), findsOneWidget);
   });
+
+  testWidgets('mention picker inserts @username and the mention opens the profile', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(1080, 1920);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    String? openedUser;
+    String? submittedBody;
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: CommentSheet(
+            post: post,
+            comments: const [root],
+            currentUserId: 'viewer',
+            onSubmit: (body, parentCommentId) async {
+              submittedBody = body;
+              return FeedComment(
+                id: 'comment-2',
+                userId: 'viewer',
+                authorName: 'Viewer',
+                authorHandle: '@viewer',
+                content: body,
+                createdAtMillis: 2,
+                parentCommentId: parentCommentId,
+              );
+            },
+            onToggleLike: (comment, liked) async => !liked,
+            onDelete: (_) async {},
+            onOpenUserProfile: (userId) => openedUser = userId,
+            onSearchMentions: (_) async => const [
+              MentionSuggestion(
+                userId: 'user-grace',
+                displayName: 'Grace',
+                username: 'grace',
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+
+    await tester.enterText(
+      find.byKey(const Key('comment-composer')),
+      '@gr',
+    );
+    await tester.pump(const Duration(milliseconds: 300));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('mention-suggestion-grace')), findsOneWidget);
+
+    await tester.tap(find.byKey(const Key('mention-suggestion-grace')));
+    await tester.pump();
+    final composer = tester.widget<TextField>(
+      find.byKey(const Key('comment-composer')),
+    );
+    expect(composer.controller!.text, '@grace ');
+
+    await tester.tap(find.bySemanticsLabel('Send comment'));
+    await tester.pumpAndSettle();
+    expect(submittedBody, '@grace');
+    expect(find.text('@grace'), findsOneWidget);
+
+    // Tap on the mention glyphs themselves (the RichText box is full-width,
+    // so its centre is empty space, not the span).
+    await tester.tapAt(
+      tester.getTopLeft(find.text('@grace')) + const Offset(10, 7),
+    );
+    await tester.pump();
+    expect(openedUser, 'user-grace');
+  });
+
+  testWidgets('threads with more than three replies start collapsed', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(1080, 1920);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    final replies = List<FeedComment>.generate(
+      4,
+      (index) => FeedComment(
+        id: 'reply-${index + 1}',
+        userId: 'owner-2',
+        authorName: 'Lin',
+        authorHandle: '@lin',
+        content: 'Reply ${index + 1}',
+        createdAtMillis: 2 + index,
+        parentCommentId: 'comment-1',
+      ),
+    );
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: CommentSheet(
+            post: post,
+            comments: [root, ...replies],
+            currentUserId: 'viewer',
+            onSubmit: (_, _) => throw UnimplementedError(),
+            onToggleLike: (comment, liked) async => !liked,
+            onDelete: (_) async {},
+            onOpenUserProfile: (_) {},
+          ),
+        ),
+      ),
+    );
+
+    expect(find.text('Show 4 replies'), findsOneWidget);
+    expect(find.text('Reply 1'), findsNothing);
+
+    await tester.tap(find.text('Show 4 replies'));
+    await tester.pump();
+    expect(find.text('Hide replies'), findsOneWidget);
+    expect(find.text('Reply 1'), findsOneWidget);
+
+    // Liking works at a nested level too.
+    await tester.tap(find.byKey(const Key('comment-like-reply-1')));
+    await tester.pumpAndSettle();
+    expect(find.byIcon(Icons.favorite_rounded), findsOneWidget);
+
+    await tester.tap(find.text('Hide replies'));
+    await tester.pump();
+    expect(find.text('Reply 1'), findsNothing);
+    expect(find.text('Show 4 replies'), findsOneWidget);
+  });
+
+  testWidgets('replying to a collapsed thread reveals the new reply', (
+    tester,
+  ) async {
+    final replies = List<FeedComment>.generate(
+      4,
+      (index) => FeedComment(
+        id: 'reply-${index + 1}',
+        userId: 'owner-2',
+        authorName: 'Lin',
+        authorHandle: '@lin',
+        content: 'Reply ${index + 1}',
+        createdAtMillis: 2 + index,
+        parentCommentId: 'comment-1',
+      ),
+    );
+    String? parentId;
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: CommentSheet(
+            post: post,
+            comments: [root, ...replies],
+            currentUserId: 'viewer',
+            onSubmit: (body, selectedParentId) async {
+              parentId = selectedParentId;
+              return FeedComment(
+                id: 'reply-5',
+                userId: 'viewer',
+                authorName: 'Viewer',
+                authorHandle: '@viewer',
+                content: body,
+                createdAtMillis: 9,
+                parentCommentId: selectedParentId,
+              );
+            },
+            onToggleLike: (comment, liked) async => !liked,
+            onDelete: (_) async {},
+            onOpenUserProfile: (_) {},
+          ),
+        ),
+      ),
+    );
+
+    expect(find.text('Show 4 replies'), findsOneWidget);
+    await tester.tap(find.text('Reply'));
+    await tester.pump();
+    expect(find.text('Replying to Grace'), findsOneWidget);
+
+    await tester.enterText(
+      find.byKey(const Key('comment-composer')),
+      'New reply',
+    );
+    await tester.tap(find.bySemanticsLabel('Send comment'));
+    await tester.pumpAndSettle();
+
+    expect(parentId, 'comment-1');
+    expect(find.text('Hide replies'), findsOneWidget);
+    expect(find.text('New reply'), findsOneWidget);
+  });
+
+  testWidgets('URLs and email-like text in comments stay plain and untappable', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(1080, 1920);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    const linkComment = FeedComment(
+      id: 'comment-9',
+      userId: 'owner-1',
+      authorName: 'Grace',
+      authorHandle: '@grace',
+      content: 'https://example.com/deal',
+      createdAtMillis: 9,
+    );
+    const emailComment = FeedComment(
+      id: 'comment-10',
+      userId: 'owner-1',
+      authorName: 'Grace',
+      authorHandle: '@grace',
+      content: 'mail@example.com',
+      createdAtMillis: 10,
+    );
+    String? openedUser;
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: CommentSheet(
+            post: post,
+            comments: const [root, linkComment, emailComment],
+            currentUserId: 'viewer',
+            onSubmit: (_, _) => throw UnimplementedError(),
+            onToggleLike: (comment, liked) async => !liked,
+            onDelete: (_) async {},
+            onOpenUserProfile: (userId) => openedUser = userId,
+          ),
+        ),
+      ),
+    );
+
+    expect(
+      find.textContaining('https://example.com/deal'),
+      findsOneWidget,
+    );
+    // Tap on the URL glyphs themselves (the RichText box is full-width,
+    // so its centre is empty space, not the span).
+    await tester.tapAt(
+      tester.getTopLeft(find.textContaining('https://example.com/deal')) +
+          const Offset(10, 7),
+    );
+    await tester.pump();
+    expect(openedUser, isNull);
+
+    expect(find.textContaining('mail@example.com'), findsOneWidget);
+    await tester.tapAt(
+      tester.getTopLeft(find.textContaining('mail@example.com')) +
+          const Offset(10, 7),
+    );
+    await tester.pump();
+    expect(openedUser, isNull);
+  });
 }
