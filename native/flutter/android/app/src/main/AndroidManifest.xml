@@ -1,4 +1,5 @@
-<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools">
     <uses-permission android:name="android.permission.INTERNET" />
     <!-- Android 13+ runtime permission for showing push notifications (FCM). -->
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
@@ -18,10 +19,13 @@
     <uses-permission android:name="android.permission.READ_CONTACTS" />
     <!-- Feed video downloads (gal): saving to the gallery needs this only
          on API 29 and below; API 30+ inserts via MediaStore with no
-         storage permission, and API 33+ needs no media permission either. -->
+         storage permission, and API 33+ needs no media permission either.
+         tools:replace wins over camera_android_camerax's maxSdkVersion=28
+         for the same permission, so the merger keeps our 29. -->
     <uses-permission
         android:name="android.permission.WRITE_EXTERNAL_STORAGE"
-        android:maxSdkVersion="29" />
+        android:maxSdkVersion="29"
+        tools:replace="android:maxSdkVersion" />
 
     <application
         android:label="feedIn"
