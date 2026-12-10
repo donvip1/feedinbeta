@@ -48,12 +48,18 @@ Future<String> runFeedVideoDownload(
   );
 
   try {
-    await downloadService.downloadVideo(
+    final result = await downloadService.downloadVideo(
       post,
       isOnline: isOnline,
       onProgress: (value) => progress.value = value,
     );
-    return 'Video saved to your gallery.';
+    // Honest in both directions: the saved file carries the feedIn
+    // watermark only when the burn-in actually ran (see
+    // FeedVideoDownloadResult.watermarked). Until an engine is plugged
+    // in, the plain message never claims a watermark.
+    return result.watermarked
+        ? 'Video saved to your gallery with the feedIn watermark.'
+        : 'Video saved to your gallery.';
   } on FeedVideoDownloadFailure catch (failure) {
     return failure.message;
   } catch (_) {

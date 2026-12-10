@@ -38,6 +38,27 @@ class MentionSuggestion {
 typedef MentionLookupCallback =
     Future<List<MentionSuggestion>> Function(String query);
 
+/// Detects links in comment text for the anti-spam rule: comments may not
+/// contain links yet. Matches an explicit scheme (`http://`, `https://`),
+/// a `www.` host, or a bare domain ending in a common TLD (which also
+/// catches `mail@example.com` — an email address is a contact vector for
+/// spam, same as a link). Plain words, version numbers (`v2.5`), `@mentions`
+/// and emoji are not links. Rendering already keeps any URL plain and
+/// untappable; this is the submit-time enforcement so links cannot be
+/// posted in the first place.
+bool commentTextContainsLink(String text) {
+  const tlds =
+      'com|net|org|io|co|me|app|dev|ai|ng|uk|us|de|fr|ly|tv|gg|fm|cc|info|'
+      'biz|online|site|xyz|link|click|top|shop|store|blog|live|video|watch|tube';
+  final pattern = RegExp(
+    r'(https?://\S+|www\.[^\s]+|\b[a-z0-9](?:[a-z0-9-]*[a-z0-9])?\.(?:'
+    '$tlds'
+    r')\b)',
+    caseSensitive: false,
+  );
+  return pattern.hasMatch(text);
+}
+
 class FeedCommentSheetRoute<T> extends ModalBottomSheetRoute<T> {
   FeedCommentSheetRoute({
     required super.builder,
@@ -394,6 +415,17 @@ class _CommentSheetState extends State<CommentSheet> {
   Future<void> _submit() async {
     final body = _controller.text.trim();
     if (body.isEmpty || _sending) return;
+    // Anti-spam rule: no links in comments yet. Rendering already keeps
+    // URLs plain and untappable; reject here so a link cannot be posted
+    // at all. The composer keeps its text so the user can edit and resend.
+    if (commentTextContainsLink(body)) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text("Links aren't allowed in comments yet."),
+        ),
+      );
+      return;
+    }
     setState(() => _sending = true);
     try {
       final comment = await widget.onSubmit(body, _replyingTo?.id);

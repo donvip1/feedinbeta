@@ -457,4 +457,60 @@ void main() {
     await tester.pump();
     expect(openedUser, isNull);
   });
+
+  test('commentTextContainsLink flags links, not plain text', () {
+    // Links in every form the anti-spam rule covers.
+    expect(commentTextContainsLink('see https://example.com/deal'), isTrue);
+    expect(commentTextContainsLink('http://example.com'), isTrue);
+    expect(commentTextContainsLink('check www.example.com out'), isTrue);
+    expect(commentTextContainsLink('visit example.com now'), isTrue);
+    expect(commentTextContainsLink('mail@example.com'), isTrue);
+    expect(commentTextContainsLink('HTTPS://EXAMPLE.COM/X'), isTrue);
+    // Plain text, mentions, versions and emoji are not links.
+    expect(commentTextContainsLink('Great story, loved it!'), isFalse);
+    expect(commentTextContainsLink('@grace you were right'), isFalse);
+    expect(commentTextContainsLink('version 2.5 is out'), isFalse);
+    expect(commentTextContainsLink('so good 🔥❤️'), isFalse);
+    expect(commentTextContainsLink('e.g. this one'), isFalse);
+  });
+
+  testWidgets('submitting a link is rejected and never calls onSubmit', (
+    tester,
+  ) async {
+    var submitted = false;
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: CommentSheet(
+            post: post,
+            comments: const [root],
+            currentUserId: 'viewer',
+            onSubmit: (_, _) async {
+              submitted = true;
+              return root;
+            },
+            onToggleLike: (comment, liked) async => !liked,
+            onDelete: (_) async {},
+            onOpenUserProfile: (_) {},
+          ),
+        ),
+      ),
+    );
+
+    await tester.enterText(
+      find.byKey(const Key('comment-composer')),
+      'deal here https://example.com/deal',
+    );
+    await tester.tap(find.bySemanticsLabel('Send comment'));
+    await tester.pump();
+
+    expect(submitted, isFalse);
+    expect(find.text("Links aren't allowed in comments yet."), findsOneWidget);
+    // The composer keeps the text so the user can edit and resend.
+    expect(
+      find.text('deal here https://example.com/deal'),
+      findsOneWidget,
+    );
+    expect(find.text('https://example.com/deal'), findsNothing);
+  });
 }
