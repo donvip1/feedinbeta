@@ -1,0 +1,71 @@
+# Cloud build for the FeedIn Flutter mobile app (APK).
+#
+# Why this exists: the app is Flutter/Dart, so it cannot be built on a machine
+# without the Flutter toolchain. GitHub Actions is the build machine; the APK
+# lands as a downloadable artifact the owner installs on an Android phone.
+#
+# Flavour: --release (not --debug). The app's android/app/build.gradle.kts
+# falls back to the debug signing config when key.properties is absent, so a
+# release build produces an installable APK with no keystore and no secrets.
+# Release mode is also what the user feels (no debug banner, no debug
+# overhead). It is NOT Play Store ready — a real release keystore is still
+# needed before any store upload (the keystore lives only on the owner's PC).
+#
+# Flutter version: 3.35.7 (stable). pubspec.yaml requires Dart ^3.9.2 and
+# pubspec.lock records flutter >=3.35.6; Flutter 3.35.7 bundles Dart 3.9.2,
+# the exact match. Newer Flutter releases risk resolving different
+# dependency versions than the lock file was made for.
+#
+# Known gap: push notifications need android/app/google-services.json, which
+# is gitignored and lives only on the owner's PC, so the cloud-built APK runs
+# fine but FCM push stays inactive (main.dart already guards
+# Firebase.initializeApp() so a missing config never blocks app start).
+# To enable push in cloud builds, add the file as a GitHub Actions secret
+# and have this workflow write it before building.
+name: Build Flutter APK
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - 'native/flutter/**'
+      - '.github/workflows/flutter-apk.yml'
+
+jobs:
+  build-apk:
+    name: Build release APK
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: native/flutter
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Set up Java 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Set up Flutter 3.35.7
+        uses: subosito/flutter-action@v2
+        with:
+          flutter-version: '3.35.7'
+          channel: stable
+          cache: true
+
+      - name: Install dependencies
+        run: flutter pub get
+
+      - name: Build release APK
+        run: flutter build apk --release
+
+      - name: Upload APK artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: feedin-release-apk
+          path: native/flutter/build/app/outputs/flutter-apk/app-release.apk
+          if-no-files-found: error
+          retention-days: 30
