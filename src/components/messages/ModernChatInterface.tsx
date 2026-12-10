@@ -40,7 +40,13 @@ import {
   canonicalMessageToChatMessage,
   ChatMessageProjection,
 } from './canonicalMessageAdapter';
-import { CanonicalMedia, parseCanonicalMessage } from '@/contracts/messaging';
+import { CanonicalMessage, CanonicalMedia, parseCanonicalMessage } from '@/contracts/messaging';
+import {
+  chatOutbox,
+  classifySendError,
+  type OutboxEntry,
+  type OutboxPayload,
+} from '@/lib/chat-outbox';
 
 import {
   DropdownMenu,
@@ -68,15 +74,46 @@ const MESSAGES_PER_PAGE = 50;
 const resolveCanonicalMediaUrl = (media: CanonicalMedia) =>
   supabase.storage.from(media.bucket).getPublicUrl(media.path).data.publicUrl;
 
+const readRawString = (record: Record<string, unknown>, key: string): string | null => {
+  const value = record[key];
+  return typeof value === 'string' && value.length > 0 ? value : null;
+};
+
 const projectCanonicalMessages = async (
   values: unknown[],
   currentUserId?: string,
 ): Promise<Message[]> => {
-  const envelopes = values.map(parseCanonicalMessage);
-  if (envelopes.length === 0) return [];
+  // Parse each envelope independently. Flutter's wire codec already degrades
+  // unknown content to UnsupportedBlock; web previously threw on the FIRST
+  // envelope that failed strict validation, dropping the whole canonical
+  // page to the legacy fallback. A future encrypted envelope — or any payload
+  // shape this client does not recognise — now degrades to a visible
+  // placeholder for that one message instead, and the rest of the thread
+  // keeps its canonical data (reactions, pins, receipts). Plaintext in the
+  // payload still shows through where it is present.
+  const items = values
+    .map((value) => {
+      const raw =
+        value !== null && typeof value === 'object'
+          ? (value as Record<string, unknown>)
+          : ({} as Record<string, unknown>);
+      try {
+        return { message: parseCanonicalMessage(value), raw };
+      } catch {
+        return { message: null as CanonicalMessage | null, raw };
+      }
+    })
+    .filter((item) => readRawString(item.raw, 'id') !== null);
+  if (items.length === 0) return [];
 
-  const messageIds = envelopes.map((message) => message.id);
-  const senderIds = [...new Set(envelopes.map((message) => message.sender_id))];
+  const messageIds = items.map((item) => readRawString(item.raw, 'id')!);
+  const senderIds = [
+    ...new Set(
+      items
+        .map((item) => readRawString(item.raw, 'sender_id'))
+        .filter((id): id is string => id !== null),
+    ),
+  ];
   const [profilesResult, reactionsResult, receiptsResult] = await Promise.all([
     supabase
       .from('public_profiles')
@@ -117,28 +154,62 @@ const projectCanonicalMessages = async (
     receiptsByMessage.set(row.message_id, receipts);
   }
 
-  return envelopes.map((envelope) => {
-    const profile = profiles.get(envelope.sender_id);
-    const projected = canonicalMessageToChatMessage(
-      envelope,
-      {
-        display_name:
-          profile?.display_name ??
-          (envelope.sender_id === currentUserId ? 'You' : 'Unknown User'),
+  return items.map((item) => {
+    const senderId = readRawString(item.raw, 'sender_id') ?? '';
+    const profile = profiles.get(senderId);
+    const displayName =
+      profile?.display_name ?? (senderId === currentUserId ? 'You' : 'Unknown User');
+    const readReceipts = receiptsByMessage.get(readRawString(item.raw, 'id')!) ?? [];
+    const isReadByOther =
+      senderId === currentUserId &&
+      readReceipts.some((receipt) => receipt.user_id !== currentUserId);
+
+    if (item.message) {
+      const projected = canonicalMessageToChatMessage(
+        item.message,
+        {
+          display_name: displayName,
+          avatar_url: profile?.avatar_url ?? null,
+        },
+        resolveCanonicalMediaUrl,
+      );
+      return {
+        ...projected,
+        reactions: reactionsByMessage.get(item.message.id) ?? [],
+        read_receipts: readReceipts,
+        status: isReadByOther ? 'read' : projected.status,
+      };
+    }
+
+    // Envelope this client cannot validate (e.g. a future encrypted payload
+    // or an unknown content type): show its plaintext where present, else a
+    // placeholder — never drop the message or the thread around it.
+    const payload =
+      item.raw.payload !== null && typeof item.raw.payload === 'object'
+        ? (item.raw.payload as Record<string, unknown>)
+        : {};
+    const payloadText =
+      typeof payload.text === 'string' && payload.text.length > 0 ? payload.text : null;
+    return {
+      id: readRawString(item.raw, 'id')!,
+      content: payloadText ?? 'This message can’t be displayed on this device.',
+      sender_id: senderId,
+      created_at: readRawString(item.raw, 'created_at') ?? new Date().toISOString(),
+      media_url: null,
+      media_type: null,
+      file_size: null,
+      reply_to_id: readRawString(item.raw, 'reply_to_id'),
+      reply_to_message: null,
+      profiles: {
+        display_name: displayName,
         avatar_url: profile?.avatar_url ?? null,
       },
-      resolveCanonicalMediaUrl,
-    );
-    const readReceipts = receiptsByMessage.get(envelope.id) ?? [];
-    return {
-      ...projected,
-      reactions: reactionsByMessage.get(envelope.id) ?? [],
+      reactions: reactionsByMessage.get(readRawString(item.raw, 'id')!) ?? [],
       read_receipts: readReceipts,
-      status:
-        envelope.sender_id === currentUserId &&
-        readReceipts.some((receipt) => receipt.user_id !== currentUserId)
-          ? 'read'
-          : projected.status,
+      status: (isReadByOther ? 'read' : 'sent') as Message['status'],
+      is_pinned: false,
+      edited_at: null,
+      forwarded_from: null,
     };
   });
 };
@@ -261,6 +332,20 @@ export const ModernChatInterface = ({
   const messageRefs = useRef<Map<string, HTMLDivElement>>(new Map());
   const hasScrolledToHighlight = useRef(false);
   const [highlightedMessageId, setHighlightedMessageId] = useState<string | null>(highlightMessageId || null);
+
+  // Durable send queue (outbox) plumbing. messagesRef mirrors state so the
+  // drain/retry callbacks — which run from timers and network events — always
+  // see the current list without re-subscribing.
+  const messagesRef = useRef<Message[]>([]);
+  useEffect(() => {
+    messagesRef.current = messages;
+  }, [messages]);
+  const outboxDrainingRef = useRef(false);
+  const outboxTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const conversationIdRef = useRef(conversationId);
+  useEffect(() => {
+    conversationIdRef.current = conversationId;
+  }, [conversationId]);
 
   // Load cached messages immediately on mount
   useEffect(() => {
@@ -435,7 +520,11 @@ export const ModernChatInterface = ({
   useEffect(() => {
     const init = async () => {
       await loadOtherUser();
-      await loadMessages();
+      const loaded = await loadMessages();
+      // Re-show sends that were queued before a reload/crash, then retry
+      // anything due (including entries queued while offline).
+      await restoreOutboxMessages(loaded);
+      void drainOutbox();
       // Load mute state
       if (user?.id) {
         const { data } = await supabase
@@ -452,6 +541,24 @@ export const ModernChatInterface = ({
       }
     };
     init();
+
+    // Retry queued sends when connectivity returns or the tab becomes
+    // visible again (realtime re-subscribes on its own; the outbox is
+    // what needs an explicit nudge).
+    const handleOnline = () => {
+      void drainOutbox();
+    };
+    const handleVisibility = () => {
+      if (!document.hidden) void drainOutbox();
+    };
+    window.addEventListener('online', handleOnline);
+    document.addEventListener('visibilitychange', handleVisibility);
+    return () => {
+      window.removeEventListener('online', handleOnline);
+      document.removeEventListener('visibilitychange', handleVisibility);
+      if (outboxTimerRef.current) clearTimeout(outboxTimerRef.current);
+      outboxTimerRef.current = null;
+    };
   }, [conversationId, user?.id]);
 
   // Get other user's presence data for display
@@ -543,8 +650,8 @@ export const ModernChatInterface = ({
     isUserScrolling.current = true;
   }, []);
 
-  const loadMessages = async () => {
-    if (!conversationId) return;
+  const loadMessages = async (): Promise<Message[]> => {
+    if (!conversationId) return [];
 
     try {
       const canonicalPage = await getCanonicalMessagePage(
@@ -578,7 +685,7 @@ export const ModernChatInterface = ({
       } else {
         setFirstUnreadId(null);
       }
-      return;
+      return formattedMessages;
     } catch (canonicalError) {
       console.warn(
         'Canonical message page unavailable; using the rollout fallback.',
@@ -686,9 +793,11 @@ export const ModernChatInterface = ({
       } else {
         setFirstUnreadId(null);
       }
+      return formattedMessages;
     } catch (error: any) {
       console.error('Error loading messages:', error);
       setIsLoading(false);
+      return [];
     }
   };
 
@@ -926,6 +1035,227 @@ export const ModernChatInterface = ({
     return { url: publicUrl, path: filePath };
   };
 
+  // --- Durable send queue (outbox) -------------------------------------------
+  // Modelled on Flutter's outbox: a send is enqueued in IndexedDB before its
+  // first attempt and only leaves the queue when the server acknowledges it,
+  // so offline sends survive reloads and are retried automatically.
+  // `send_message` (text) and the media `messages` insert share this path,
+  // so stickers / voice / attachments queued here get retries for free.
+  // Gifts use their own `send_chat_gift` RPC and are intentionally untouched.
+
+  const outboxEntryToMessage = (entry: OutboxEntry): Message => ({
+    id: entry.messageId,
+    content: entry.content,
+    sender_id: entry.senderId,
+    created_at: entry.createdAt,
+    media_url: entry.mediaUrl,
+    media_type: entry.mediaType,
+    reply_to_id: entry.replyToId,
+    reply_to_message: null,
+    profiles: { display_name: 'You', avatar_url: null },
+    reactions: [],
+    read_receipts: [],
+    status: entry.isDead ? 'failed' : 'sending',
+    is_pinned: false,
+    edited_at: null,
+  });
+
+  /** One send attempt for a queued entry, using the same calls as handleSend. */
+  const sendOutboxEntry = async (entry: OutboxEntry, base?: Message): Promise<Message> => {
+    if (!entry.mediaUrl) {
+      const { data, error } = await supabase.rpc('send_message', {
+        p_message: canonicalMessagePayload({
+          id: entry.messageId,
+          conversationId: entry.conversationId,
+          senderId: entry.senderId,
+          text: entry.content,
+          replyToId: entry.replyToId,
+          createdAt: entry.createdAt,
+        }),
+      });
+      if (error) throw error;
+      const projected = await projectCanonicalMessages([data], user?.id);
+      if (!projected[0]) throw new Error('Message send returned no envelope');
+      return {
+        ...projected[0],
+        reply_to_message: base?.reply_to_message ?? null,
+      };
+    }
+    // Media uploads still use the compatibility columns until the crop,
+    // caption, and canonical storage-descriptor flow is completed.
+    const { data, error } = await supabase
+      .from('messages')
+      .insert({
+        id: entry.messageId,
+        conversation_id: entry.conversationId,
+        sender_id: entry.senderId,
+        content: entry.content,
+        media_url: entry.mediaUrl,
+        media_type: entry.mediaType,
+        reply_to_id: entry.replyToId,
+      })
+      .select()
+      .single();
+    if (error) throw error;
+    return {
+      ...(base ?? outboxEntryToMessage(entry)),
+      id: data.id,
+      created_at: data.created_at,
+      status: 'sent',
+    };
+  };
+
+  /**
+   * Attempt one queued send and reconcile the queue + optimistic UI.
+   * Returns true when the server acknowledged the message.
+   */
+  const deliverOutboxEntry = async (entry: OutboxEntry, base?: Message): Promise<boolean> => {
+    const existing = messagesRef.current.find((msg) => msg.id === entry.messageId);
+    // Already confirmed (e.g. realtime delivered it while the queue held it).
+    if (existing && existing.status !== 'sending' && existing.status !== 'failed') {
+      await chatOutbox.markSent(entry.messageId).catch((queueError) =>
+        console.warn('[ChatOutbox] Could not clear acknowledged send:', queueError),
+      );
+      return true;
+    }
+    try {
+      const sentMessage = await sendOutboxEntry(entry, base ?? existing);
+      try {
+        await chatOutbox.markSent(entry.messageId);
+      } catch (queueError) {
+        // The server acknowledged the send; a queue-write failure must not
+        // report the message as failed. The entry may retry once more, but
+        // the duplicate is classified 'already-sent' on the next attempt.
+        console.warn('[ChatOutbox] Could not clear acknowledged send:', queueError);
+      }
+      setMessages((prev) =>
+        prev.some((msg) => msg.id === entry.messageId)
+          ? prev.map((msg) => (msg.id === entry.messageId ? sentMessage : msg))
+          : [...prev, sentMessage],
+      );
+      return true;
+    } catch (error) {
+      const classified = classifySendError(error);
+      if (classified.kind === 'already-sent') {
+        // The first attempt landed; only the acknowledgement was lost.
+        await chatOutbox.markSent(entry.messageId).catch((queueError) =>
+          console.warn('[ChatOutbox] Could not clear acknowledged send:', queueError),
+        );
+        const baseMessage = base ?? existing ?? outboxEntryToMessage(entry);
+        setMessages((prev) =>
+          prev.map((msg) =>
+            msg.id === entry.messageId ? { ...baseMessage, status: 'sent' } : msg,
+          ),
+        );
+        return true;
+      }
+      let updated: OutboxEntry | null = null;
+      try {
+        updated = await chatOutbox.markFailed(entry.messageId, classified, Date.now());
+      } catch (queueError) {
+        // Storage is unusable: keep the message visibly pending in this
+        // session rather than dropping it or crashing the send path.
+        console.warn('[ChatOutbox] Could not record failed send:', queueError);
+        setMessages((prev) =>
+          prev.map((msg) => (msg.id === entry.messageId ? { ...msg, status: 'sending' } : msg)),
+        );
+        return false;
+      }
+      if (!updated) return false; // Entry was removed (e.g. message deleted).
+      if (updated.isDead) {
+        setMessages((prev) =>
+          prev.map((msg) => (msg.id === entry.messageId ? { ...msg, status: 'failed' } : msg)),
+        );
+        toast({
+          title: 'Message failed to send',
+          description: 'Tap Retry on the message to send it again.',
+          variant: 'destructive',
+        });
+      } else {
+        // Still queued for retry — stays visibly pending ('sending').
+        setMessages((prev) =>
+          prev.map((msg) => (msg.id === entry.messageId ? { ...msg, status: 'sending' } : msg)),
+        );
+      }
+      return false;
+    }
+  };
+
+  /** Retry every due entry for this conversation, then schedule the next wake-up. */
+  const drainOutbox = async () => {
+    if (outboxDrainingRef.current || !user?.id) return;
+    if (typeof navigator !== 'undefined' && !navigator.onLine) {
+      void scheduleOutboxDrain();
+      return;
+    }
+    outboxDrainingRef.current = true;
+    try {
+      const due = await chatOutbox.claimDue(Date.now(), 20, conversationIdRef.current);
+      for (const entry of due) {
+        if (typeof navigator !== 'undefined' && !navigator.onLine) break;
+        if (entry.conversationId !== conversationIdRef.current) continue;
+        await deliverOutboxEntry(entry);
+      }
+    } catch (error) {
+      console.warn('[ChatOutbox] Drain failed:', error);
+    } finally {
+      outboxDrainingRef.current = false;
+      void scheduleOutboxDrain();
+    }
+  };
+
+  /** Wake up exactly when the next queued attempt is due (no polling loop). */
+  const scheduleOutboxDrain = async () => {
+    if (outboxTimerRef.current) clearTimeout(outboxTimerRef.current);
+    outboxTimerRef.current = null;
+    const delayMs = await chatOutbox
+      .nextDueInMs(conversationIdRef.current, Date.now())
+      .catch(() => null);
+    if (delayMs === null) return;
+    outboxTimerRef.current = setTimeout(() => {
+      void drainOutbox();
+    }, delayMs);
+  };
+
+  /** Re-show queued sends after a reload, merged with the loaded messages. */
+  const restoreOutboxMessages = async (loaded: Message[]) => {
+    if (!user?.id) return;
+    try {
+      const entries = await chatOutbox.entriesForConversation(conversationId);
+      const loadedIds = new Set(loaded.map((msg) => msg.id));
+      const restored = entries
+        .filter((entry) => entry.senderId === user!.id && !loadedIds.has(entry.messageId))
+        .map(outboxEntryToMessage);
+      if (restored.length === 0) return;
+      setMessages((prev) => {
+        const ids = new Set(prev.map((msg) => msg.id));
+        const missing = restored.filter((msg) => !ids.has(msg.id));
+        return missing.length > 0 ? [...prev, ...missing] : prev;
+      });
+    } catch (error) {
+      console.warn('[ChatOutbox] Could not restore queued messages:', error);
+    }
+  };
+
+  /** Manual retry of a dead-lettered message, from the bubble's Retry button. */
+  const handleRetryMessage = async (messageId: string) => {
+    const entry = await chatOutbox.retryDeadLetter(messageId, Date.now());
+    if (!entry) {
+      toast({
+        title: 'Could not retry',
+        description: 'That message is no longer in the send queue.',
+        variant: 'destructive',
+      });
+      return;
+    }
+    setMessages((prev) =>
+      prev.map((msg) => (msg.id === messageId ? { ...msg, status: 'sending' } : msg)),
+    );
+    const base = messagesRef.current.find((msg) => msg.id === messageId);
+    await deliverOutboxEntry(entry, base);
+    void scheduleOutboxDrain();
+  };
+
   const handleSend = async (mediaUrl?: string, mediaType?: string, customContent?: string) => {
     if (!user || (!newMessage.trim() && !mediaUrl && !customContent)) return;
 
@@ -961,92 +1291,60 @@ export const ModernChatInterface = ({
     };
 
     setMessages((prev) => [...prev, optimisticMessage]);
-    
+
     // Play send sound
     chatSounds.playSend();
-    
+
     // Scroll to bottom after adding message - use setTimeout to ensure DOM update
     setTimeout(() => {
       scrollToBottom(false);
     }, 50);
 
+    // Persist first: if this tab crashes or goes offline mid-send, the reload
+    // / reconnect drain picks the entry up again. If persistence itself
+    // fails, fall back to a single direct attempt (previous behaviour).
+    const entry: OutboxPayload = {
+      messageId: optimisticId,
+      conversationId,
+      senderId: user.id,
+      content: messageContent,
+      mediaUrl: mediaUrl || null,
+      mediaType: mediaType || null,
+      replyToId: replyingTo?.id ?? null,
+      createdAt: optimisticCreatedAt,
+    };
     try {
-      let sentMessage: Message;
-      if (!mediaUrl) {
-        const { data, error } = await supabase.rpc('send_message', {
-          p_message: canonicalMessagePayload({
-            id: optimisticId,
-            conversationId,
-            senderId: user.id,
-            text: messageContent,
-            replyToId: replyingTo?.id,
-            createdAt: optimisticCreatedAt,
-          }),
-        });
-        if (error) throw error;
-        const projected = await projectCanonicalMessages([data], user.id);
-        if (!projected[0]) throw new Error('Message send returned no envelope');
-        sentMessage = {
-          ...projected[0],
-          reply_to_message: optimisticMessage.reply_to_message,
-        };
-      } else {
-        // Media uploads still use the compatibility columns until the crop,
-        // caption, and canonical storage-descriptor flow is completed.
-        const { data, error } = await supabase
-          .from('messages')
-          .insert({
-            id: optimisticId,
-            conversation_id: conversationId,
-            sender_id: user.id,
-            content: messageContent,
-            media_url: mediaUrl,
-            media_type: mediaType,
-            reply_to_id: replyingTo?.id,
-          })
-          .select()
-          .single();
-        if (error) throw error;
-        sentMessage = {
-          ...optimisticMessage,
-          id: data.id,
-          created_at: data.created_at,
-          status: 'sent',
-        };
-      }
+      await chatOutbox.enqueue(entry);
+    } catch (enqueueError) {
+      console.warn('[ChatOutbox] Could not persist send, attempting directly:', enqueueError);
+    }
 
-      setMessages((prev) =>
-        prev.map((msg) =>
-          msg.id === optimisticId
-            ? sentMessage
-            : msg
-        )
-      );
-
-      await supabase
-        .from('typing_indicators')
-        .upsert({
-          conversation_id: conversationId,
-          user_id: user.id,
-          is_typing: false,
-        });
-
+    try {
+      const delivered = await deliverOutboxEntry(entry, optimisticMessage);
+      // The message stays visible either way (pending, or failed after the
+      // queue gives up), so the composer can always be cleared: a retry
+      // happens from the message itself, never by retyping.
       setNewMessage('');
       setReplyingTo(null);
       setPreviewMedia(null);
-      
+
+      if (delivered) {
+        await supabase
+          .from('typing_indicators')
+          .upsert({
+            conversation_id: conversationId,
+            user_id: user.id,
+            is_typing: false,
+          });
+      } else {
+        // Transient failure: the entry is queued with backoff; wake up for it.
+        void scheduleOutboxDrain();
+      }
+
       // Keep input focused for continuous typing
       setTimeout(() => {
         inputRef.current?.focus();
       }, 50);
-    } catch (error: any) {
-      setMessages((prev) => prev.filter((msg) => msg.id !== optimisticId));
-      
-      toast({
-        title: 'Error sending message',
-        description: error.message,
-        variant: 'destructive',
-      });
     } finally {
       setSending(false);
     }
@@ -1274,6 +1572,8 @@ export const ModernChatInterface = ({
       }
 
       setMessages((prev) => prev.filter((m) => m.id !== messageToDelete.id));
+      // A deleted pending/failed send must not resurrect on reload.
+      void chatOutbox.remove(messageToDelete.id);
       setDeleteModalOpen(false);
       setMessageToDelete(null);
       
@@ -1681,14 +1981,15 @@ export const ModernChatInterface = ({
                           isFirstInGroup={msg.isFirstInGroup}
                           isLastInGroup={msg.isLastInGroup}
                           currentUserId={user?.id}
-                          onReply={(id, content) => setReplyingTo({ 
-                            id, 
-                            content, 
+                          onReply={(id, content) => setReplyingTo({
+                            id,
+                            content,
                             sender: msg.profiles.display_name || 'Unknown',
                             mediaUrl: msg.media_url,
                             mediaType: msg.media_type
                           })}
                           onReact={handleReact}
+                          onRetry={handleRetryMessage}
                           onDelete={handleDelete}
                           onForward={(id) => {
                             const message = messages.find(m => m.id === id);

@@ -2,7 +2,7 @@ import React, { useState, useRef, useCallback } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { Avatar, AvatarFallback, AvatarImage } from '@/components/ui/avatar';
 import { format } from 'date-fns';
-import { Reply, Forward, Check, CheckCheck, FileText, Pin } from 'lucide-react';
+import { Reply, Forward, Check, CheckCheck, FileText, Pin, RefreshCw, AlertCircle } from 'lucide-react';
 import { WaveformPlayer } from './WaveformPlayer';
 import { MediaMessageBubble } from './MediaMessageBubble';
 import { ReportMessageModal } from './ReportMessageModal';
@@ -54,7 +54,7 @@ interface MessageBubbleProps {
       user_id: string;
       read_at: string;
     }>;
-    status?: 'sending' | 'sent' | 'delivered' | 'read';
+    status?: 'sending' | 'sent' | 'delivered' | 'read' | 'failed';
     is_pinned?: boolean;
     edited_at?: string | null;
     forwarded_from?: {
@@ -76,6 +76,8 @@ interface MessageBubbleProps {
   onEdit?: (messageId: string, content: string) => void;
   onPin?: (messageId: string) => void;
   onForward?: (messageId: string) => void;
+  /** Manual retry for a dead-lettered (failed) own message. */
+  onRetry?: (messageId: string) => void;
 }
 
 export const ModernMessageBubble = ({ 
@@ -91,6 +93,7 @@ export const ModernMessageBubble = ({
   onEdit,
   onPin,
   onForward,
+  onRetry,
 }: MessageBubbleProps) => {
   const navigate = useNavigate();
   const [swipeOffset, setSwipeOffset] = useState(0);
@@ -347,15 +350,28 @@ export const ModernMessageBubble = ({
                     {formatTime(message.created_at)}
                   </span>
                   {isOwn && (
-                    <span className={cn(
-                      "transition-colors",
-                      message.status === 'read' ? 'text-sky-300' : 'text-muted-foreground/50'
-                    )}>
-                      {message.status === 'sending' && <Check className="w-3.5 h-3.5" />}
-                      {message.status === 'sent' && <Check className="w-3.5 h-3.5" />}
-                      {message.status === 'delivered' && <CheckCheck className="w-3.5 h-3.5" />}
-                      {message.status === 'read' && <CheckCheck className="w-3.5 h-3.5" />}
-                    </span>
+                    <>
+                      <span className={cn(
+                        "transition-colors",
+                        message.status === 'read' ? 'text-sky-300' : 'text-muted-foreground/50'
+                      )}>
+                        {message.status === 'sending' && <Check className="w-3.5 h-3.5" />}
+                        {message.status === 'sent' && <Check className="w-3.5 h-3.5" />}
+                        {message.status === 'delivered' && <CheckCheck className="w-3.5 h-3.5" />}
+                        {message.status === 'read' && <CheckCheck className="w-3.5 h-3.5" />}
+                        {message.status === 'failed' && <AlertCircle className="w-3.5 h-3.5 text-red-400" />}
+                      </span>
+                      {message.status === 'failed' && onRetry && (
+                        <button
+                          type="button"
+                          onClick={() => onRetry(message.id)}
+                          className="flex items-center gap-0.5 text-[10px] font-medium text-red-400 hover:text-red-300"
+                        >
+                          <RefreshCw className="w-3 h-3" />
+                          Retry
+                        </button>
+                      )}
+                    </>
                   )}
                 </div>
               </div>
@@ -489,15 +505,28 @@ export const ModernMessageBubble = ({
                       {formatTime(message.created_at)}
                     </span>
                     {isOwn && (
-                      <span className={cn(
-                        "transition-colors",
-                        message.status === 'read' ? 'text-sky-300' : 'text-primary-foreground/50'
-                      )}>
-                        {message.status === 'sending' && <Check className="w-3.5 h-3.5" />}
-                        {message.status === 'sent' && <Check className="w-3.5 h-3.5" />}
-                        {message.status === 'delivered' && <CheckCheck className="w-3.5 h-3.5" />}
-                        {message.status === 'read' && <CheckCheck className="w-3.5 h-3.5" />}
-                      </span>
+                      <>
+                        <span className={cn(
+                          "transition-colors",
+                          message.status === 'read' ? 'text-sky-300' : 'text-primary-foreground/50'
+                        )}>
+                          {message.status === 'sending' && <Check className="w-3.5 h-3.5" />}
+                          {message.status === 'sent' && <Check className="w-3.5 h-3.5" />}
+                          {message.status === 'delivered' && <CheckCheck className="w-3.5 h-3.5" />}
+                          {message.status === 'read' && <CheckCheck className="w-3.5 h-3.5" />}
+                          {message.status === 'failed' && <AlertCircle className="w-3.5 h-3.5 text-red-400" />}
+                        </span>
+                        {message.status === 'failed' && onRetry && (
+                          <button
+                            type="button"
+                            onClick={() => onRetry(message.id)}
+                            className="flex items-center gap-0.5 text-[10px] font-medium text-red-400 hover:text-red-300"
+                          >
+                            <RefreshCw className="w-3 h-3" />
+                            Retry
+                          </button>
+                        )}
+                      </>
                     )}
                   </div>
                 </div>
