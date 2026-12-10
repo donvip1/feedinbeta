@@ -3,6 +3,7 @@ import 'package:flutter/services.dart';
 
 import '../../../core/media/cached_image.dart';
 import '../../../data/remote/social_graph_remote_data_source.dart';
+import '../../../data/remote/subscription_badge_remote_data_source.dart';
 import 'feed_immersive_theme.dart';
 import 'format_compact_time.dart';
 import 'hero_transition_layer.dart';
@@ -11,6 +12,15 @@ import 'hero_transition_layer.dart';
 /// feed top bar — the layout from the reference screenshots: a round avatar
 /// at the top-left, the bold display name with an optional verified badge
 /// and a teal "Follow" link beside it, and "@handle · 1w" underneath.
+///
+/// The badge next to the name is the creator's subscription badge
+/// ([SubscriptionBadge], resolved live from `user_subscriptions` +
+/// `subscription_tiers`): the premium artwork for premium tiers, the pro
+/// artwork for pro/popular tiers, and nothing at all when the creator has no
+/// active subscription — in that case the row renders exactly as it did
+/// before, with only the legacy [isVerified] check icon when applicable.
+/// The badge replaces that generic check icon when one is earned, at the
+/// same 16px scale and spacing, so subscribed creators never show both.
 ///
 /// Tapping the avatar opens the creator preview ([onAvatar]); tapping the
 /// name routes to the creator's full profile ([onCreatorName]). "Follow"
@@ -29,6 +39,7 @@ class TopCreatorHeader extends StatefulWidget {
     this.isVerified = false,
     required this.isOwnPost,
     required this.socialGraphDataSource,
+    this.subscriptionBadgeDataSource,
     this.onAvatar,
     this.onCreatorName,
   });
@@ -42,6 +53,12 @@ class TopCreatorHeader extends StatefulWidget {
   final bool isVerified;
   final bool isOwnPost;
   final SocialGraphRemoteDataSource socialGraphDataSource;
+
+  /// Live subscription-badge lookup for the author. When omitted, an
+  /// auto-detecting source is used, so the header works without the host
+  /// threading one through.
+  final SubscriptionBadgeRemoteDataSource? subscriptionBadgeDataSource;
+
   final VoidCallback? onAvatar;
   final VoidCallback? onCreatorName;
 
@@ -53,10 +70,20 @@ class _TopCreatorHeaderState extends State<TopCreatorHeader> {
   bool _following = false;
   bool _followBusy = false;
 
+  /// Bundled badge artwork earned by the author's active subscription, or
+  /// null while loading / when they have none. Null keeps the header
+  /// pixel-identical to today: only the legacy verified icon renders.
+  SubscriptionBadge? _badge;
+
+  SubscriptionBadgeRemoteDataSource get _badgeDataSource =>
+      widget.subscriptionBadgeDataSource ??
+      SubscriptionBadgeRemoteDataSource.autoDetect();
+
   @override
   void initState() {
     super.initState();
     _loadFollowState();
+    _loadBadge();
   }
 
   @override
@@ -64,7 +91,22 @@ class _TopCreatorHeaderState extends State<TopCreatorHeader> {
     super.didUpdateWidget(oldWidget);
     if (oldWidget.authorId != widget.authorId) {
       _following = false;
+      _badge = null;
       _loadFollowState();
+      _loadBadge();
+    }
+  }
+
+  /// Resolves the author's subscription badge. A failure or no active
+  /// subscription leaves [_badge] null — the header simply shows no
+  /// badge, exactly as it does today.
+  Future<void> _loadBadge() async {
+    if (widget.authorId.isEmpty) return;
+    final badge = await _badgeDataSource.fetchBadgeFor(widget.authorId);
+    if (mounted) {
+      setState(
+        () => _badge = badge == SubscriptionBadge.none ? null : badge,
+      );
     }
   }
 
@@ -194,7 +236,21 @@ class _TopCreatorHeaderState extends State<TopCreatorHeader> {
                                 style: FeedImmersiveTheme.authorName,
                               ),
                             ),
-                            if (widget.isVerified) ...[
+                            // Subscription badge: the bundled premium/pro
+                            // artwork when the author's active subscription
+                            // earns one. It replaces the generic check icon
+                            // (never shows beside it). With no badge, the
+                            // legacy verified icon renders exactly as before.
+                            if (_badge != null &&
+                                _badge!.imageBytes != null) ...[
+                              const SizedBox(width: 5),
+                              Image.memory(
+                                _badge!.imageBytes!,
+                                width: 16,
+                                height: 16,
+                                excludeFromSemantics: true,
+                              ),
+                            ] else if (widget.isVerified) ...[
                               const SizedBox(width: 5),
                               const Icon(
                                 Icons.verified_rounded,
