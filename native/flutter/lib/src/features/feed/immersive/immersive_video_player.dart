@@ -82,6 +82,15 @@ class _ImmersiveVideoPlayerState extends State<ImmersiveVideoPlayer> {
 
   bool _lastReportedPlaying = false;
 
+  /// Last build-relevant values seen from the controller. `video_player`
+  /// notifies its listeners on every position tick while playing; the old
+  /// code called `setState` on every tick, rebuilding the whole player
+  /// stack several times a second. Rebuild only when something the build
+  /// actually reads changed (playing / buffering / video size).
+  bool _lastIsPlaying = false;
+  bool _lastIsBuffering = false;
+  Size _lastVideoSize = Size.zero;
+
   /// Last observed playback position. Used to derive active playback when
   /// Android's controller flag momentarily lags behind rendered frames.
   Duration _lastObservedPosition = Duration.zero;
@@ -225,11 +234,23 @@ class _ImmersiveVideoPlayerState extends State<ImmersiveVideoPlayer> {
 
   void _onControllerUpdate() {
     // Drive the progress bar, buffering spinner, and play/pause state.
-    if (mounted) setState(() {});
-
+    // The progress bar listens to the controller itself, so this listener
+    // only needs a rebuild when a build-visible value actually changed —
+    // not on every position tick (see _lastIsPlaying et al).
     final controller = _controller;
     if (controller == null || !_isInitialized) return;
     _syncReportedPlayback(controller);
+
+    final value = controller.value;
+    final buffering = _isBuffering(controller);
+    if (value.isPlaying != _lastIsPlaying ||
+        buffering != _lastIsBuffering ||
+        value.size != _lastVideoSize) {
+      _lastIsPlaying = value.isPlaying;
+      _lastIsBuffering = buffering;
+      _lastVideoSize = value.size;
+      if (mounted) setState(() {});
+    }
   }
 
   /// Keeps the host's playback gate stable even when Android briefly reports

@@ -166,6 +166,34 @@ const ImmersivePostCard = memo(function ImmersivePostCard({
   const touchEndX = useRef<number>(0);
   const controlsTimeoutRef = useRef<NodeJS.Timeout | null>(null);
   const timelineRef = useRef<HTMLDivElement>(null);
+  // Last time the video progress bar re-rendered (throttle, see below)
+  const lastProgressUpdateRef = useRef(0);
+  // Status (liked/saved/followed/...) fetched once per mount, not on every
+  // re-entry into the viewport
+  const statusCheckedRef = useRef(false);
+
+  // Near-viewport gating: off-screen cards are cheap placeholders. The feed
+  // renders up to 100 cards; previously every one of them mounted a <video
+  // preload="auto"> (100 videos buffering at once on a phone), ran 6 status
+  // queries, opened its own realtime channel, and added a scroll listener
+  // to the shared container. Now media loading, status checks, view
+  // tracking, autoplay, the realtime channel and the scroll listener only
+  // activate once the card is within ~1 viewport of being seen.
+  const [isNearViewport, setIsNearViewport] = useState(false);
+  useEffect(() => {
+    const el = postRef.current;
+    if (!el) return;
+    if (typeof IntersectionObserver === 'undefined') {
+      setIsNearViewport(true);
+      return;
+    }
+    const observer = new IntersectionObserver(
+      ([entry]) => setIsNearViewport(entry.isIntersecting),
+      { rootMargin: '1000px 0px', threshold: 0 }
+    );
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, []);
 
   // Auto-show controls after 1 second of inactivity
   const resetControlsTimer = () => {
@@ -177,8 +205,12 @@ const ImmersivePostCard = memo(function ImmersivePostCard({
     }, 1000);
   };
 
-  // Hide controls on scroll start
+  // Hide controls on scroll start (only while this card is near the
+  // viewport — previously every mounted card added a listener to the shared
+  // container, so one scroll event ran ~100 handlers + timer churn).
   useEffect(() => {
+    if (!isNearViewport) return;
+
     const handleScroll = () => {
       setShowControls(false);
       resetControlsTimer();
@@ -197,7 +229,7 @@ const ImmersivePostCard = memo(function ImmersivePostCard({
         clearTimeout(controlsTimeoutRef.current);
       }
     };
-  }, []);
+  }, [isNearViewport]);
 
   // Parse hashtags from caption
   const renderCaptionWithHashtags = (text: string) => {
@@ -273,8 +305,14 @@ const ImmersivePostCard = memo(function ImmersivePostCard({
     handleSwipe();
   };
 
-  // Check if post is liked, saved, following, refeeded, and gifted
+  // Check if post is liked, saved, following, refeeded, and gifted.
+  // Deferred until the card is near the viewport and run only once per
+  // mount: 6 queries per card x ~100 mounted cards was ~600 requests on
+  // first paint, before the user had seen a single post.
   useEffect(() => {
+    if (!isNearViewport || statusCheckedRef.current) return;
+    statusCheckedRef.current = true;
+
     const checkStatus = async () => {
       if (!user) return;
 
@@ -300,7 +338,7 @@ const ImmersivePostCard = memo(function ImmersivePostCard({
     };
 
     checkStatus();
-  }, [user, post.id, post.user_id]);
+  }, [user, post.id, post.user_id, isNearViewport]);
 
   // Handle follow/unfollow
   const handleFollow = async (e: React.MouseEvent) => {
@@ -342,9 +380,10 @@ const ImmersivePostCard = memo(function ImmersivePostCard({
     }
   };
 
-  // Track visibility and record view
+  // Track visibility and record view (only once the card is near the
+  // viewport, so off-screen cards don't each spin up an observer).
   useEffect(() => {
-    if (!user || hasViewed || user.id === post.user_id) return;
+    if (!user || hasViewed || user.id === post.user_id || !isNearViewport) return;
     
     const observer = new IntersectionObserver(
       async (entries) => {
@@ -368,10 +407,19 @@ const ImmersivePostCard = memo(function ImmersivePostCard({
     
     if (postRef.current) observer.observe(postRef.current);
     return () => observer.disconnect();
-  }, [user, post.id, post.user_id, hasViewed, onView]);
+  }, [user, post.id, post.user_id, hasViewed, onView, isNearViewport]);
 
-  // Auto-play video when visible
+  // Auto-play video when visible (only once the card is near the viewport;
+  // the video has no src until then, so there is nothing to autoplay).
+  // Pauses the video when the card leaves the near-viewport zone.
   useEffect(() => {
+    if (!isNearViewport) {
+      if (videoRef.current) {
+        videoRef.current.pause();
+        setIsPlaying(false);
+      }
+      return;
+    }
     if (!hasVideo && !isTextStyled) return;
     if (!videoRef.current && !isTextStyled) return;
 
@@ -408,10 +456,14 @@ const ImmersivePostCard = memo(function ImmersivePostCard({
     
     if (postRef.current) observer.observe(postRef.current);
     return () => observer.disconnect();
-  }, [hasVideo, isTextStyled, isMuted]);
+  }, [hasVideo, isTextStyled, isMuted, isNearViewport]);
 
-  // Real-time subscription for count updates
+  // Real-time subscription for count updates. One websocket channel per
+  // mounted card was ~100 concurrent channels; subscribe only while the
+  // card is near the viewport.
   useEffect(() => {
+    if (!isNearViewport) return;
+
     const channel = supabase
       .channel(`immersive-post-${post.id}`)
       .on(
@@ -430,7 +482,7 @@ const ImmersivePostCard = memo(function ImmersivePostCard({
       .subscribe();
 
     return () => { supabase.removeChannel(channel); };
-  }, [post.id]);
+  }, [post.id, isNearViewport]);
 
   // Enter immersive mode (fullscreen with minimal UI)
   const enterImmersiveMode = () => {
@@ -499,8 +551,13 @@ const ImmersivePostCard = memo(function ImmersivePostCard({
     }
   };
 
-  // Video progress update handler
+  // Video progress update handler — throttled to at most one re-render per
+  // 500ms. timeupdate fires ~4x/sec and every call re-rendered this whole
+  // card; the timeline is a thin bar, so 500ms granularity is invisible.
   const handleTimeUpdate = useCallback(() => {
+    const now = Date.now();
+    if (now - lastProgressUpdateRef.current < 500) return;
+    lastProgressUpdateRef.current = now;
     if (videoRef.current && !isSeeking) {
       const progress = (videoRef.current.currentTime / videoRef.current.duration) * 100;
       setVideoProgress(progress);
@@ -969,11 +1026,14 @@ const ImmersivePostCard = memo(function ImmersivePostCard({
             <Skeleton className="absolute inset-0 w-full h-full bg-muted/30" />
           )}
 
-          {/* Video */}
+          {/* Video — the src is only attached once the card is near the
+              viewport, and preload is "none" until then. Previously every
+              mounted card had preload="auto", so opening the feed started
+              buffering every video in the 100-post rotation at once. */}
           {hasVideo && currentMediaUrl && (
             <video
               ref={videoRef}
-              src={currentMediaUrl}
+              src={isNearViewport ? currentMediaUrl : undefined}
               className={cn(
                 "w-full h-full transition-opacity duration-300",
                 isMediaLoaded ? "opacity-100" : "opacity-0",
@@ -984,7 +1044,7 @@ const ImmersivePostCard = memo(function ImmersivePostCard({
               muted={isMuted}
               playsInline
               loop
-              preload="auto"
+              preload={isNearViewport ? 'auto' : 'none'}
               onClick={handleMediaTap}
               onCanPlay={() => setIsMediaLoaded(true)}
               onLoadedMetadata={(e) => {
@@ -1011,7 +1071,7 @@ const ImmersivePostCard = memo(function ImmersivePostCard({
                   {/* Single image carousel */}
                   <div className="relative group">
                     <div
-                      className="relative rounded-lg overflow-hidden border border-border/50 cursor-pointer hover:brightness-95 transition-all"
+                      className="relative rounded-lg overflow-hidden border border-border/50 cursor-pointer hover:brightness-95 transition-all min-h-[240px] bg-muted/10"
                       onClick={(e) => {
                         e.stopPropagation();
                         setLightboxIndex(currentMediaIndex);
@@ -1023,6 +1083,8 @@ const ImmersivePostCard = memo(function ImmersivePostCard({
                       <img
                         src={mediaUrls[currentMediaIndex]}
                         alt={`Image ${currentMediaIndex + 1}`}
+                        loading="lazy"
+                        decoding="async"
                         className="w-full object-cover transition-opacity duration-300"
                         style={{ maxHeight: '50vh' }}
                         onLoad={() => setIsMediaLoaded(true)}
@@ -1059,7 +1121,7 @@ const ImmersivePostCard = memo(function ImmersivePostCard({
                 /* Single image in Photo+ within card */
                 <div className="w-full bg-card border-x border-border mx-2 px-3 py-2">
                   <div
-                    className="relative rounded-lg overflow-hidden border border-border cursor-pointer hover:brightness-95 transition-all"
+                    className="relative rounded-lg overflow-hidden border border-border cursor-pointer hover:brightness-95 transition-all min-h-[240px] bg-muted/10"
                     onClick={(e) => {
                       e.stopPropagation();
                       setLightboxIndex(0);
@@ -1069,6 +1131,8 @@ const ImmersivePostCard = memo(function ImmersivePostCard({
                     <img
                       src={currentMediaUrl}
                       alt="Post media"
+                      loading="lazy"
+                      decoding="async"
                       className="w-full object-cover transition-opacity duration-300"
                       style={{ maxHeight: '50vh' }}
                       onLoad={() => setIsMediaLoaded(true)}
@@ -1083,6 +1147,8 @@ const ImmersivePostCard = memo(function ImmersivePostCard({
                   <img
                     src={currentMediaUrl}
                     alt="Post media"
+                    loading="lazy"
+                    decoding="async"
                     className={cn(
                       "w-full h-full transition-opacity duration-300",
                       isMediaLoaded ? "opacity-100" : "opacity-0",

@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:hive_ce/hive.dart';
 
 import '../../core/storage/media_cache_service.dart';
@@ -62,18 +64,35 @@ class LocalFeedRepository implements LocalFeedRepositoryContract {
       final oldestRemote = remotePosts
           .map((post) => post.createdAtMillis)
           .reduce((a, b) => a < b ? a : b);
-      for (final cached in cachedPosts) {
-        if (cached.createdAtMillis >= oldestRemote &&
-            !refreshedIds.contains(cached.id)) {
-          await _box.delete(cached.id);
-        }
+      final staleIds = <String>{
+        for (final cached in cachedPosts)
+          if (cached.createdAtMillis >= oldestRemote &&
+              !refreshedIds.contains(cached.id))
+            cached.id,
+      };
+      for (final id in staleIds) {
+        await _box.delete(id);
       }
       for (final post in remotePosts) {
-        final cachedPost = await _cacheMediaForPost(post);
-        await _box.put(cachedPost.id, cachedPost.toJson());
+        await _box.put(post.id, post.toJson());
       }
+      // Media used to be fully downloaded for every post here, before the
+      // refresh returned — so first paint waited on up to 30 full video
+      // files. Posts now render immediately; media is warmed in the
+      // background for the first few posts only. The player streams the
+      // remote URL (or a preloaded cache file) for anything not cached yet.
+      _warmMediaCacheInBackground(remotePosts);
 
-      return FeedRefreshResult(posts: await loadPosts(), usedRemote: true);
+      // Merge in memory instead of re-reading + re-decoding the whole Hive
+      // box a second time (the old code called loadPosts() again here).
+      final mergedById = <String, FeedPost>{
+        for (final cached in cachedPosts)
+          if (!staleIds.contains(cached.id)) cached.id: cached,
+        for (final post in remotePosts) post.id: post,
+      };
+      final merged = mergedById.values.toList(growable: false)
+        ..sort((a, b) => b.createdAtMillis.compareTo(a.createdAtMillis));
+      return FeedRefreshResult(posts: merged, usedRemote: true);
     } catch (error) {
       return FeedRefreshResult(
         posts: await loadPosts(),
@@ -108,11 +127,18 @@ class LocalFeedRepository implements LocalFeedRepositoryContract {
       }
 
       for (final post in remotePosts) {
-        final cachedPost = await _cacheMediaForPost(post);
-        await _box.put(cachedPost.id, cachedPost.toJson());
+        await _box.put(post.id, post.toJson());
       }
+      // Same as refresh(): never block pagination on media downloads.
+      _warmMediaCacheInBackground(remotePosts);
 
-      return FeedPaginationResult(posts: await loadPosts(), hasMore: true);
+      final mergedById = <String, FeedPost>{
+        for (final post in currentPosts) post.id: post,
+        for (final post in remotePosts) post.id: post,
+      };
+      final merged = mergedById.values.toList(growable: false)
+        ..sort((a, b) => b.createdAtMillis.compareTo(a.createdAtMillis));
+      return FeedPaginationResult(posts: merged, hasMore: true);
     } catch (_) {
       return FeedPaginationResult(
         posts: currentPosts,
@@ -216,6 +242,37 @@ class LocalFeedRepository implements LocalFeedRepositoryContract {
     if (localPath == null) return post;
 
     return post.copyWith(localMediaPath: localPath);
+  }
+
+  /// Best-effort background download of media for the first few posts only.
+  ///
+  /// Fire-and-forget: callers must never await this. Only posts that
+  /// actually carry media count towards the limit, and each completed
+  /// download is written back to the box so later loads can play the
+  /// local file. Failures are swallowed — the player streams the URL.
+  static const int _backgroundWarmLimit = 3;
+
+  void _warmMediaCacheInBackground(List<FeedPost> posts) {
+    unawaited(_warmMediaCache(posts));
+  }
+
+  Future<void> _warmMediaCache(List<FeedPost> posts) async {
+    var warmed = 0;
+    for (final post in posts) {
+      if (warmed >= _backgroundWarmLimit) break;
+      final mediaUrl = post.mediaUrl ?? post.mediaUrls.firstOrNull;
+      if (mediaUrl == null || mediaUrl.isEmpty) continue;
+      try {
+        final cachedPost = await _cacheMediaForPost(post);
+        warmed++;
+        if (cachedPost.localMediaPath != null &&
+            cachedPost.localMediaPath != post.localMediaPath) {
+          await _box.put(cachedPost.id, cachedPost.toJson());
+        }
+      } catch (_) {
+        // Best effort only; the player falls back to streaming the URL.
+      }
+    }
   }
 
   @override

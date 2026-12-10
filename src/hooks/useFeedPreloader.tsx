@@ -65,11 +65,14 @@ export function useFeedPreloader(posts: Post[], enabled: boolean = true) {
     return urls.filter(Boolean);
   }, []);
 
-  // Preload a single image with high priority
+  // Preload a single image with high priority. Guarded against duplicate
+  // <link> elements: the idle-time batch could re-queue URLs the eager
+  // batch had already preloaded, appending a second preload link per URL.
   const preloadImage = useCallback((url: string): Promise<void> => {
     if (preloadedUrls.current.has(url)) {
       return Promise.resolve();
     }
+    preloadedUrls.current.add(url);
 
     return new Promise((resolve) => {
       const link = document.createElement('link');
@@ -77,7 +80,6 @@ export function useFeedPreloader(posts: Post[], enabled: boolean = true) {
       link.as = 'image';
       link.href = url;
       link.onload = () => {
-        preloadedUrls.current.add(url);
         resolve();
       };
       link.onerror = () => resolve();

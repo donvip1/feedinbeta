@@ -1363,15 +1363,24 @@ class _FeedScreenState extends State<FeedScreen> with RouteAware {
 
   Future<List<FeedPost>> _initialLoad() async {
     final cachedPosts = await widget.feedRepository.loadPosts();
-    final result = await widget.feedRepository.refresh();
-    if (!mounted) return result.posts.isNotEmpty ? result.posts : cachedPosts;
+    // Show the cached feed immediately instead of holding first paint on
+    // the network refresh. The refresh runs in the background and swaps
+    // the list in when it lands (same message / hasMore bookkeeping as
+    // the old blocking load).
+    unawaited(_backgroundRefresh());
+    return cachedPosts;
+  }
 
+  /// Background refresh kicked off by [_initialLoad] once the cached feed
+  /// is already on screen. Never blocks first paint.
+  Future<void> _backgroundRefresh() async {
+    final result = await widget.feedRepository.refresh();
+    if (!mounted) return;
     setState(() {
+      _postsFuture = Future.value(result.posts);
       _message = result.message;
       _hasMorePosts = result.usedRemote;
     });
-
-    return result.posts.isNotEmpty ? result.posts : cachedPosts;
   }
 
   Future<void> _refresh() async {
@@ -1766,10 +1775,13 @@ class _FeedScreenState extends State<FeedScreen> with RouteAware {
         // auto-hide timer.
         _reapplyImmersiveSurfaceState();
         // Warm the next few reels so swiping to them starts playback instantly.
-        ReelPreloader.instance.preloadAround([
-          for (final p in posts)
-            p.displayedPost.mediaUrl ?? p.displayedPost.mediaUrls.firstOrNull,
-        ], index);
+        // Only the next 3 URLs are passed (see preloadNext): the old call
+        // built a list of every post's URL on every page change.
+        ReelPreloader.instance.preloadNext([
+          for (var i = index + 1; i <= index + 3 && i < posts.length; i++)
+            posts[i].displayedPost.mediaUrl ??
+                posts[i].displayedPost.mediaUrls.firstOrNull,
+        ]);
       },
       itemBuilder: (context, index) {
         final post = posts[index];
@@ -1965,7 +1977,10 @@ class _PageTransition extends StatelessWidget {
   Widget build(BuildContext context) {
     return AnimatedBuilder(
       animation: controller,
-      child: child,
+      // The card is raster-cached behind this boundary, so the per-frame
+      // scale/fade during a swipe reuses the raster instead of repainting
+      // the full-screen video/photo card on every scroll frame.
+      child: RepaintBoundary(child: child),
       builder: (context, child) {
         // Distance (in pages) of this page from the current scroll position.
         double delta = 0;

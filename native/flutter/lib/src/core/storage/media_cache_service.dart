@@ -8,6 +8,13 @@ class MediaCacheService {
 
   static const cacheDirectoryName = 'feedin_media_cache';
 
+  /// One shared client for all downloads. The old code created a fresh
+  /// `HttpClient()` per file and never closed it, leaking sockets on
+  /// every feed refresh (up to 30 per refresh).
+  static final HttpClient _client = HttpClient();
+
+  static const _downloadTimeout = Duration(seconds: 60);
+
   Future<Directory> mediaCacheDirectory() async {
     final root = await getApplicationCacheDirectory();
     final directory = Directory('${root.path}/$cacheDirectoryName');
@@ -44,13 +51,26 @@ class MediaCacheService {
       return file.path;
     }
 
-    final request = await HttpClient().getUrl(uri);
-    final response = await request.close();
+    final request = await _client
+        .getUrl(uri)
+        .timeout(_downloadTimeout);
+    final response = await request.close().timeout(_downloadTimeout);
     if (response.statusCode < 200 || response.statusCode >= 300) {
       return null;
     }
 
-    await response.pipe(file.openWrite());
+    // Pipe into the file; on failure delete the partial file so a later
+    // call retries instead of treating a truncated download as cached
+    // (the old code left partial files behind and `pipe` errors could
+    // leave the sink open).
+    final sink = file.openWrite();
+    try {
+      await response.pipe(sink).timeout(_downloadTimeout);
+    } catch (_) {
+      await sink.close();
+      if (file.existsSync()) await file.delete();
+      return null;
+    }
     return file.path;
   }
 
