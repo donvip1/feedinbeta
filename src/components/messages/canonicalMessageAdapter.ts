@@ -35,7 +35,7 @@ export interface ChatMessageProjection {
     user: { display_name: string; avatar_url?: string | null };
   }>;
   read_receipts?: Array<{ user_id: string; read_at: string }>;
-  status?: 'sending' | 'sent' | 'delivered' | 'read';
+  status?: 'sending' | 'sent' | 'delivered' | 'read' | 'failed';
   is_pinned?: boolean;
   edited_at?: string | null;
   forwarded_from?: {
