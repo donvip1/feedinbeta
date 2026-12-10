@@ -333,6 +333,19 @@ class LocalMessagesRepository implements LocalMessagesRepositoryContract {
     // materialized from Supabase after `mark_conversation_read` runs remotely.
   }
 
+  @override
+  Future<int> totalUnreadCount() async {
+    var total = 0;
+    for (final raw in _conversationsBox.values) {
+      final conversation = decodeLocalRecord(
+        raw,
+        ConversationSummary.fromJson,
+      );
+      if (conversation != null) total += conversation.pendingCount;
+    }
+    return total;
+  }
+
   Future<void> _seedDemoConversationIfEmpty() async {
     if (_conversationsBox.isNotEmpty) return;
 

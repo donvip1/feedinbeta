@@ -211,6 +211,15 @@ class _MemoryMessagesRepository implements LocalMessagesRepositoryContract {
   }
 
   @override
+  Future<int> totalUnreadCount() async {
+    var total = 0;
+    for (final conversation in conversations.values) {
+      total += conversation.pendingCount;
+    }
+    return total;
+  }
+
+  @override
   Future<void> markConversationSynced({
     required String conversationId,
     required String serverConversationId,

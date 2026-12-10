@@ -47,4 +47,9 @@ abstract interface class LocalMessagesRepositoryContract {
     required int seconds,
   });
   Future<void> markConversationRead(String conversationId);
+
+  /// Total unread messages across all conversations (sum of each
+  /// conversation's pending count). Drives the Chats tab badge; it drops to
+  /// zero for a conversation as soon as it is opened ([markConversationRead]).
+  Future<int> totalUnreadCount();
 }

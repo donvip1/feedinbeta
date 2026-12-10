@@ -45,14 +45,19 @@ class _NotificationPreferencesScreenState
     _PrefGroup('Social', [
       _PrefRow('likes_enabled', Icons.favorite_outline, 'Likes',
           'When someone likes your posts or comments'),
-      _PrefRow('comments_enabled', Icons.mode_comment_outlined,
-          'Comments & mentions', 'Comments on your posts and mentions'),
+      _PrefRow('comments_enabled', Icons.mode_comment_outlined, 'Comments',
+          'Comments on your posts'),
+      // Mentions is its own switch (voice-call spec), separate from comments.
+      _PrefRow('mentions_enabled', Icons.alternate_email, 'Mentions',
+          'When someone mentions you'),
       _PrefRow('follows_enabled', Icons.group_outlined, 'New followers',
           'When someone follows you'),
     ]),
     _PrefGroup('Messages & friends', [
       _PrefRow('messages_enabled', Icons.chat_bubble_outline,
           'Direct messages', 'When you receive new messages'),
+      _PrefRow('calls_enabled', Icons.call_outlined, 'Calls',
+          'Incoming voice and video calls, even when the app is closed'),
       _PrefRow('friend_requests_enabled', Icons.person_add_alt,
           'Friend requests', 'New friend requests and acceptances'),
     ]),
@@ -63,6 +68,15 @@ class _NotificationPreferencesScreenState
           'Story replies and reactions'),
       _PrefRow('badges_enabled', Icons.workspace_premium_outlined, 'Badges',
           'When you earn a new badge'),
+      _PrefRow('feed_system_enabled', Icons.feed_outlined, 'Feed & system',
+          'Feed updates and system announcements (the feed bell)'),
+    ]),
+    _PrefGroup('Background', [
+      _PrefRow(
+          'background_running_enabled',
+          Icons.battery_charging_full_outlined,
+          'Background running',
+          'Keep feedIn running in the background so messages and calls can reach you even when the app is minimized or closed'),
     ]),
   ];
 

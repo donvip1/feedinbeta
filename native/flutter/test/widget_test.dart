@@ -291,6 +291,9 @@ class _FakeNotificationRepository implements NotificationRepositoryContract {
 
   @override
   Future<int> unreadCount() async => 0;
+
+  @override
+  Future<int> unreadFeedCount() async => 0;
 }
 
 class _FakePreferencesRepository implements PreferencesRepositoryContract {
@@ -682,6 +685,9 @@ class _MemoryMessagesRepository implements LocalMessagesRepositoryContract {
 
   @override
   Future<void> markConversationRead(String conversationId) async {}
+
+  @override
+  Future<int> totalUnreadCount() async => 0;
 
   @override
   Future<void> queueMessage({

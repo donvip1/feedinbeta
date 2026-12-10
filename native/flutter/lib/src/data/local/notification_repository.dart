@@ -109,6 +109,24 @@ class NotificationRepository
     return notifications.where((notification) => !notification.isRead).length;
   }
 
+  /// Feed/system-only unread count for the feed bell. Message rows (`message`)
+  /// and call rows (`incoming_call` / `call`) are excluded: messages live on
+  /// the Chats tab badge and calls ring through CallKit, so the bell counts
+  /// feed + system notifications only.
+  static const _nonFeedTypes = <String>{'message', 'incoming_call', 'call'};
+
+  @override
+  Future<int> unreadFeedCount() async {
+    final notifications = await loadNotifications();
+    return notifications
+        .where((notification) => !notification.isRead)
+        .where(
+          (notification) =>
+              !_nonFeedTypes.contains(notification.rawType?.toLowerCase()),
+        )
+        .length;
+  }
+
   @override
   Future<void> clear() async {
     await _box.clear();
