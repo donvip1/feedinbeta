@@ -39,18 +39,6 @@ class PostController extends FamilyNotifier<PostState, PostControllerArgs> {
 
   bool get isRefeeded => state.isRefeeded;
 
-  void toggleMore() {
-    state = state.copyWith(
-      isMoreExpanded: !state.isMoreExpanded,
-      clearStatusMessage: true,
-    );
-  }
-
-  void collapseMore() {
-    if (!state.isMoreExpanded) return;
-    state = state.copyWith(isMoreExpanded: false);
-  }
-
   Future<void> toggleLike() async {
     if (state.likeBusy) return;
     final before = state;

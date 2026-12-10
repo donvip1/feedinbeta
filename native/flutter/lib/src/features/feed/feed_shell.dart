@@ -57,6 +57,7 @@ import '../settings/settings_screen.dart';
 import 'feed_post.dart';
 import 'feed_post_pager_screen.dart';
 import 'feed_share_service.dart';
+import 'feed_video_download_flow.dart';
 import 'immersive/comment_sheet.dart';
 import 'immersive/creator_preview_sheet.dart';
 import 'immersive/feed_immersive_theme.dart';
@@ -145,6 +146,7 @@ class _FeedShellState extends State<FeedShell> with WidgetsBindingObserver {
   DateTime? _lastHomeBackTapAt;
   late UserProfile _profile;
   late Future<int> _notificationUnreadCountFuture;
+  late Future<int> _messagesUnreadCountFuture;
   late final SocialGraphRemoteDataSource _socialGraph;
 
   /// Most recent Feed chrome visibility. The shell uses this to decide
@@ -172,7 +174,9 @@ class _FeedShellState extends State<FeedShell> with WidgetsBindingObserver {
     unawaited(widget.incrementalMessageSyncService?.start(_profile.userId));
     WidgetsBinding.instance.addObserver(this);
     _notificationUnreadCountFuture = widget.notificationRepository
-        .unreadCount();
+        .unreadFeedCount();
+    _messagesUnreadCountFuture =
+        widget.messagesRepository.totalUnreadCount();
     _realtimeSubscription = widget.realtimeService.events.listen(
       _handleRealtimeEvent,
     );
@@ -371,14 +375,18 @@ class _FeedShellState extends State<FeedShell> with WidgetsBindingObserver {
   Future<void> _refreshMessagesAfterRealtimeEvent() async {
     await widget.syncService.syncNow();
     if (!mounted) return;
-    setState(() => _messagesRealtimeVersion++);
+    setState(() {
+      _messagesRealtimeVersion++;
+      _messagesUnreadCountFuture =
+          widget.messagesRepository.totalUnreadCount();
+    });
   }
 
   void _refreshNotificationBadge() {
     if (!mounted) return;
     setState(() {
       _notificationUnreadCountFuture = widget.notificationRepository
-          .unreadCount();
+          .unreadFeedCount();
     });
   }
 
@@ -386,7 +394,7 @@ class _FeedShellState extends State<FeedShell> with WidgetsBindingObserver {
     setState(() {
       _showNotifications = !_showNotifications;
       _notificationUnreadCountFuture = widget.notificationRepository
-          .unreadCount();
+          .unreadFeedCount();
     });
   }
 
@@ -394,7 +402,7 @@ class _FeedShellState extends State<FeedShell> with WidgetsBindingObserver {
     setState(() {
       _showNotifications = true;
       _notificationUnreadCountFuture = widget.notificationRepository
-          .unreadCount();
+          .unreadFeedCount();
     });
   }
 
@@ -630,6 +638,10 @@ class _FeedShellState extends State<FeedShell> with WidgetsBindingObserver {
     _showNotifications = false;
     _index = value;
     _resetHomeBackTaps();
+    // A conversation opened from the Chats tab clears its unread count on
+    // open; re-read the total so the badge is correct when the nav reappears.
+    _messagesUnreadCountFuture =
+        widget.messagesRepository.totalUnreadCount();
   }
 
   void _selectTab(int value) {
@@ -851,6 +863,7 @@ class _FeedShellState extends State<FeedShell> with WidgetsBindingObserver {
                 selectedIndex: _index,
                 onSelected: _selectTab,
                 onCreate: _openCreate,
+                chatsUnreadCountFuture: _messagesUnreadCountFuture,
               )
             : null,
         // The incoming-message banner sits above the immersive pager but
@@ -918,11 +931,16 @@ class _FeedBottomNavigation extends StatelessWidget {
     required this.selectedIndex,
     required this.onSelected,
     required this.onCreate,
+    required this.chatsUnreadCountFuture,
   });
 
   final int selectedIndex;
   final ValueChanged<int> onSelected;
   final VoidCallback onCreate;
+
+  /// Total unread messages; the Chats item shows a WhatsApp-style count
+  /// badge while it is above zero.
+  final Future<int> chatsUnreadCountFuture;
 
   @override
   Widget build(BuildContext context) {
@@ -960,6 +978,7 @@ class _FeedBottomNavigation extends StatelessWidget {
                     selectedIcon: Icons.mail,
                     selected: selectedIndex == 1,
                     onTap: () => onSelected(1),
+                    badgeCountFuture: chatsUnreadCountFuture,
                   ),
                   Expanded(
                     child: Center(child: _CreateNavButton(onTap: onCreate)),
@@ -995,6 +1014,7 @@ class _BottomNavItem extends StatelessWidget {
     required this.selectedIcon,
     required this.selected,
     required this.onTap,
+    this.badgeCountFuture,
   });
 
   final String label;
@@ -1002,6 +1022,11 @@ class _BottomNavItem extends StatelessWidget {
   final IconData selectedIcon;
   final bool selected;
   final VoidCallback onTap;
+
+  /// When supplied, a WhatsApp-style unread-count badge is overlaid on the
+  /// icon (hidden at zero, capped at '99+'). The count clears when the
+  /// underlying conversations are opened — the host refreshes the future.
+  final Future<int>? badgeCountFuture;
 
   @override
   Widget build(BuildContext context) {
@@ -1024,10 +1049,10 @@ class _BottomNavItem extends StatelessWidget {
                   scale: selected ? 1.06 : 1,
                   duration: FeedImmersiveTheme.motionFast,
                   curve: FeedImmersiveTheme.premiumSettleCurve,
-                  child: Icon(
-                    selected ? selectedIcon : icon,
+                  child: _BadgedIcon(
+                    icon: selected ? selectedIcon : icon,
                     color: color,
-                    size: 24,
+                    badgeCountFuture: badgeCountFuture,
                   ),
                 ),
                 const SizedBox(height: 4),
@@ -1046,6 +1071,62 @@ class _BottomNavItem extends StatelessWidget {
           ),
         ),
       ),
+    );
+  }
+}
+
+/// Nav icon with an optional WhatsApp-style unread-count badge pinned to its
+/// top-right corner. Zero / unknown count renders the bare icon.
+class _BadgedIcon extends StatelessWidget {
+  const _BadgedIcon({
+    required this.icon,
+    required this.color,
+    required this.badgeCountFuture,
+  });
+
+  final IconData icon;
+  final Color color;
+  final Future<int>? badgeCountFuture;
+
+  @override
+  Widget build(BuildContext context) {
+    final future = badgeCountFuture;
+    final iconWidget = Icon(icon, color: color, size: 24);
+    if (future == null) return iconWidget;
+    return FutureBuilder<int>(
+      future: future,
+      builder: (context, snapshot) {
+        final count = snapshot.data ?? 0;
+        if (count <= 0) return iconWidget;
+        return Stack(
+          clipBehavior: Clip.none,
+          children: [
+            iconWidget,
+            Positioned(
+              right: -8,
+              top: -6,
+              child: Container(
+                constraints: const BoxConstraints(minWidth: 16, minHeight: 16),
+                padding: const EdgeInsets.symmetric(horizontal: 4),
+                decoration: BoxDecoration(
+                  color: FeedImmersiveTheme.brandPink,
+                  borderRadius: BorderRadius.circular(8),
+                ),
+                alignment: Alignment.center,
+                child: Text(
+                  count > 99 ? '99+' : '$count',
+                  style: const TextStyle(
+                    color: Colors.white,
+                    fontSize: 10,
+                    fontWeight: FontWeight.w800,
+                    height: 1.2,
+                  ),
+                ),
+              ),
+            ),
+          ],
+        );
+      },
     );
   }
 }
@@ -1538,6 +1619,16 @@ class _FeedScreenState extends State<FeedScreen> with RouteAware {
       setState(() => _message = 'Post link copied.');
       return;
     }
+    if (action == FeedShareAction.downloadVideo) {
+      final message = await runFeedVideoDownload(
+        context,
+        post: post,
+        isOnline: _isOnline,
+      );
+      if (!mounted) return;
+      setState(() => _message = message);
+      return;
+    }
 
     try {
       await widget.shareService.openNativeShareSheet(post);
@@ -1627,6 +1718,19 @@ class _FeedScreenState extends State<FeedScreen> with RouteAware {
         }
       },
       onOpenUserProfile: widget.onOpenUserProfile,
+      onSearchMentions: (query) async {
+        final results = await widget.feedRepository.search(query, limit: 8);
+        return results.people
+            .map(
+              (person) => MentionSuggestion(
+                userId: person.userId,
+                displayName: person.displayName,
+                username: person.handle,
+                avatarUrl: person.avatarUrl,
+              ),
+            )
+            .toList();
+      },
       currentUserId: widget.currentUserId,
     );
   }
@@ -1790,6 +1894,8 @@ class _FeedScreenState extends State<FeedScreen> with RouteAware {
           post: post,
           repository: widget.feedRepository,
           isActive: _routeVisible && index == _activePage,
+          currentUserId: widget.currentUserId,
+          socialGraphDataSource: widget.socialGraphDataSource,
           onCommentRequested: (_) => _openComments(post),
           onRefeedRequested: (controller) => _refeedPost(post, controller),
           onShare: () => _sharePost(post),

@@ -38,6 +38,17 @@ class MediaCacheService {
     return MediaCacheSnapshot(fileCount: fileCount, totalBytes: totalBytes);
   }
 
+  /// Local cache path a remote [url] would occupy, whether or not the
+  /// file is there yet. Downloaders use this to reuse an already-cached
+  /// copy instead of fetching the same video twice.
+  Future<String> cachedFilePath(String url) async {
+    final uri = Uri.tryParse(url);
+    final extension = uri == null ? '' : _extensionFor(uri.path);
+    final fileName = '${sha1.convert(url.codeUnits)}$extension';
+    final directory = await mediaCacheDirectory();
+    return '${directory.path}/$fileName';
+  }
+
   Future<String?> cacheRemoteMedia(String url) async {
     final uri = Uri.tryParse(url);
     if (uri == null || !uri.hasScheme) return null;

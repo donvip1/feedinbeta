@@ -252,10 +252,19 @@ class FeedImmersiveTheme {
   static const double playbackFeedbackIcon = 56;
   static const double playbackFeedbackPadding = 14;
   static const double progressTrackHeight = 3;
+
+  /// Fullscreen seek timeline (part 5): slim YouTube-style scrub strip
+  /// that sits at the very bottom of the immersive video, directly above
+  /// the bottom navigation bar and clear of the caption (whose bottom
+  /// edge is `overlayBottomPadding` = 30 above the safe-area inset) and
+  /// the action rail (same bottom edge). The 4px track is centred in
+  /// the 24px hit area; the playhead is a 12px dot.
+  static const double fullscreenSeekTimelineHeight = 24;
+  static const double fullscreenSeekTrackHeight = 4;
+  static const double fullscreenSeekPlayheadSize = 12;
+
   static const double audioDiscSize = 38;
   static const double audioDiscInset = 3;
-  static const double muteControlRightInset = 10;
-  static const double muteControlBottomInset = 14;
 
   // -------------------------------------------------------------------------
   // Motion durations and curves
@@ -274,6 +283,10 @@ class FeedImmersiveTheme {
   static const Duration motionPlaybackFade = Duration(milliseconds: 190);
   static const Duration motionPlaybackVisible = Duration(milliseconds: 600);
   static const Duration motionBurst = Duration(milliseconds: 720);
+
+  /// How long the transient "+10s" / "-10s" flash stays visible after a
+  /// fullscreen double-tap seek.
+  static const Duration motionSeekFlashVisible = Duration(milliseconds: 900);
   static const Duration motionLoading = Duration(milliseconds: 1200);
   static const Curve popCurve = Curves.easeOutBack;
   static const Curve settleCurve = Curves.easeOutCubic;

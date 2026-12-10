@@ -1,9 +1,14 @@
 import 'package:feedin/src/features/feed/immersive/feed_action_rail.dart';
+import 'package:feedin/src/features/feed/immersive/immersive_audio.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {
-  Widget host({required bool expanded, VoidCallback? onMore}) {
+  setUp(() {
+    immersiveFeedMuted.value = false;
+  });
+
+  Widget host() {
     return MaterialApp(
       home: Scaffold(
         backgroundColor: Colors.black,
@@ -13,17 +18,11 @@ void main() {
             likesCount: 10,
             commentsCount: 4,
             refeedsCount: 2,
-            viewsCount: 99,
             isLiked: false,
             isRefeeded: false,
-            isSaved: true,
-            isMoreExpanded: expanded,
-            avatarText: 'Ada',
             onLike: () {},
             onComment: () {},
             onRefeed: () {},
-            onMore: onMore ?? () {},
-            onSave: () {},
             onGift: () {},
             onShare: () {},
           ),
@@ -32,46 +31,55 @@ void main() {
     );
   }
 
-  testWidgets('More actions stay inline and collapsed by default', (
-    tester,
-  ) async {
-    await tester.pumpWidget(host(expanded: false));
+  testWidgets('Rail shows Mute, Like, Comment, Repost, Gift, Share in order',
+      (tester) async {
+    await tester.pumpWidget(host());
 
-    expect(find.byKey(const Key('feed-action-like')), findsOneWidget);
-    expect(find.byKey(const Key('feed-action-comment')), findsOneWidget);
-    expect(find.byKey(const Key('feed-action-refeed')), findsOneWidget);
-    expect(find.byIcon(Icons.visibility_outlined), findsOneWidget);
-    expect(find.byKey(const Key('feed-action-more')), findsOneWidget);
+    final keys = [
+      const Key('feed-action-mute'),
+      const Key('feed-action-like'),
+      const Key('feed-action-comment'),
+      const Key('feed-action-refeed'),
+      const Key('feed-action-gift'),
+      const Key('feed-action-share'),
+    ];
+    for (final key in keys) {
+      expect(find.byKey(key), findsOneWidget);
+    }
+    // Mute is the first (top) item in the rail, above Like.
+    var previousTop = -1.0;
+    for (final key in keys) {
+      final top = tester.getTopLeft(find.byKey(key)).dy;
+      expect(top, greaterThan(previousTop));
+      previousTop = top;
+    }
+    // No avatar, views metric, save button, or "more" expansion.
+    expect(find.byIcon(Icons.visibility_outlined), findsNothing);
+    expect(find.byKey(const Key('feed-action-more')), findsNothing);
     expect(find.byKey(const Key('feed-action-save')), findsNothing);
-    expect(find.byKey(const Key('feed-action-gift')), findsNothing);
-    expect(find.byKey(const Key('feed-action-share')), findsNothing);
     expect(find.byType(Dialog), findsNothing);
     expect(find.byType(BottomSheet), findsNothing);
   });
 
-  testWidgets('Expanded More reveals Save Gift and Share inline', (
-    tester,
-  ) async {
-    await tester.pumpWidget(host(expanded: true));
-    await tester.pump(const Duration(milliseconds: 350));
+  testWidgets('Mute toggles the shared mute flag', (tester) async {
+    await tester.pumpWidget(host());
+    expect(find.byIcon(Icons.volume_up), findsOneWidget);
 
-    expect(find.byKey(const Key('feed-action-save')), findsOneWidget);
-    expect(find.byKey(const Key('feed-action-gift')), findsOneWidget);
-    expect(find.byKey(const Key('feed-action-share')), findsOneWidget);
-    expect(find.byType(Dialog), findsNothing);
-    expect(find.byType(BottomSheet), findsNothing);
+    await tester.tap(find.byKey(const Key('feed-action-mute')));
+    await tester.pump();
+
+    expect(immersiveFeedMuted.value, isTrue);
+    expect(find.byIcon(Icons.volume_off), findsOneWidget);
   });
 
   testWidgets('Visible controls retain accessible tap targets', (tester) async {
-    await tester.pumpWidget(host(expanded: true));
-    await tester.pump(const Duration(milliseconds: 350));
+    await tester.pumpWidget(host());
 
     for (final key in const [
+      Key('feed-action-mute'),
       Key('feed-action-like'),
       Key('feed-action-comment'),
       Key('feed-action-refeed'),
-      Key('feed-action-more'),
-      Key('feed-action-save'),
       Key('feed-action-gift'),
       Key('feed-action-share'),
     ]) {

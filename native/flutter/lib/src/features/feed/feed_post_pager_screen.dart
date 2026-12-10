@@ -12,6 +12,7 @@ import '../../data/remote/social_graph_remote_data_source.dart';
 import '../profile/parity/profile_tokens.dart';
 import 'feed_post.dart';
 import 'feed_share_service.dart';
+import 'feed_video_download_flow.dart';
 import 'immersive/comment_sheet.dart';
 import 'immersive/creator_preview_sheet.dart';
 import 'immersive/feed_immersive_theme.dart';
@@ -174,6 +175,19 @@ class _FeedPostPagerScreenState extends State<FeedPostPagerScreen>
         if (comment.parentCommentId == null) controller.decrementCommentCount();
       },
       onOpenUserProfile: widget.onOpenUserProfile,
+      onSearchMentions: (query) async {
+        final results = await widget.feedRepository.search(query, limit: 8);
+        return results.people
+            .map(
+              (person) => MentionSuggestion(
+                userId: person.userId,
+                displayName: person.displayName,
+                username: person.handle,
+                avatarUrl: person.avatarUrl,
+              ),
+            )
+            .toList();
+      },
       currentUserId: widget.currentUserId,
     );
   }
@@ -185,6 +199,16 @@ class _FeedPostPagerScreenState extends State<FeedPostPagerScreen>
       await widget.shareService.copyPostLink(post);
       if (!mounted) return;
       setState(() => _message = 'Post link copied.');
+      return;
+    }
+    if (action == FeedShareAction.downloadVideo) {
+      final message = await runFeedVideoDownload(
+        context,
+        post: post,
+        isOnline: widget.connectivityService.isOnline,
+      );
+      if (!mounted) return;
+      setState(() => _message = message);
       return;
     }
 
@@ -294,6 +318,8 @@ class _FeedPostPagerScreenState extends State<FeedPostPagerScreen>
                   post: post,
                   repository: widget.feedRepository,
                   isActive: _routeVisible && index == _activePage,
+                  currentUserId: widget.currentUserId,
+                  socialGraphDataSource: widget.socialGraphDataSource,
                   onCommentRequested: (controller) =>
                       _openComments(post, controller),
                   onRefeedRequested: (controller) =>

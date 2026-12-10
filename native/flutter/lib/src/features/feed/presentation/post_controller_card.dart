@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../data/local/local_feed_repository_contract.dart';
+import '../../../data/remote/social_graph_remote_data_source.dart';
 import '../feed_post.dart';
 import '../immersive/immersive_post_card.dart';
 import '../state/feed_chrome_state_machine.dart';
@@ -22,6 +23,8 @@ class PostControllerCard extends ConsumerStatefulWidget {
     required this.post,
     required this.repository,
     required this.isActive,
+    required this.currentUserId,
+    required this.socialGraphDataSource,
     required this.onCommentRequested,
     required this.onRefeedRequested,
     required this.onShare,
@@ -36,6 +39,8 @@ class PostControllerCard extends ConsumerStatefulWidget {
   final FeedPost post;
   final LocalFeedRepositoryContract repository;
   final bool isActive;
+  final String currentUserId;
+  final SocialGraphRemoteDataSource socialGraphDataSource;
   final Future<void> Function(PostController controller) onCommentRequested;
   final Future<void> Function(PostController controller) onRefeedRequested;
   final VoidCallback onShare;
@@ -100,27 +105,20 @@ class _PostControllerCardState extends ConsumerState<PostControllerCard> {
       isActive: widget.isActive,
       isLiked: postState.isLiked,
       isRefeeded: postState.isRefeeded,
-      isSaved: postState.isSaved,
-      isMoreExpanded: postState.isMoreExpanded,
+      currentUserId: widget.currentUserId,
+      socialGraphDataSource: widget.socialGraphDataSource,
       onLike: () => unawaited(controller.toggleLike()),
       onComment: () {
-        controller.collapseMore();
         unawaited(widget.onCommentRequested(controller));
       },
       onRefeed: () => unawaited(widget.onRefeedRequested(controller)),
-      onSave: () => unawaited(controller.toggleSave()),
-      onShare: () {
-        controller.collapseMore();
-        widget.onShare();
-      },
-      onMore: controller.toggleMore,
-      onGift: () {
-        controller.collapseMore();
-        widget.onGift();
-      },
+      onShare: widget.onShare,
+      onGift: widget.onGift,
       onAvatar: widget.onAvatar,
       onCreatorName: widget.onCreatorName,
       chromeState: widget.chromeState,
+      onSurfaceTap: widget.onSurfaceTap,
+      onPlaybackChange: widget.onPlaybackChange,
     );
   }
 }

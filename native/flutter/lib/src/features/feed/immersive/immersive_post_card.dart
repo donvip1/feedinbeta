@@ -1,9 +1,11 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
+import '../../../data/remote/social_graph_remote_data_source.dart';
 import '../feed_post.dart';
 import '../state/feed_chrome_state_machine.dart';
 import 'caption_layer.dart';
+import 'creator_header.dart';
 import 'feed_action_rail.dart';
 import 'feed_immersive_theme.dart';
 import 'gesture_layer.dart';
@@ -14,10 +16,10 @@ import 'media_layer.dart';
 ///
 /// This is the thin orchestrator that composes the immersive layers as a
 /// full-bleed [Stack]: [MediaLayer] background, [ReadabilityScrims]
-/// legibility treatment, the bottom-left [CaptionLayer], the right-hand
-/// [FeedActionRail], and the double-tap [HeartBurst]. All state and
-/// behavior live in the layers; this widget only wires callbacks and the
-/// active-page transitions.
+/// legibility treatment, the top [TopCreatorHeader], the bottom-left
+/// [CaptionLayer], the right-hand [FeedActionRail], and the double-tap
+/// [HeartBurst]. All state and behavior live in the layers; this widget
+/// only wires callbacks and the active-page transitions.
 ///
 /// The two visibility groups [socialChromeVisible] and [fullChromeVisible]
 /// are owned by the host pager; the card renders caption/rail in the
@@ -31,18 +33,18 @@ class ImmersivePostCard extends StatefulWidget {
     required this.isActive,
     required this.isLiked,
     required this.isRefeeded,
-    required this.isSaved,
-    this.isMoreExpanded = false,
+    required this.currentUserId,
+    required this.socialGraphDataSource,
     required this.onLike,
     required this.onComment,
     required this.onRefeed,
-    required this.onSave,
     required this.onShare,
-    required this.onMore,
     required this.onGift,
     this.onAvatar,
     this.onCreatorName,
     this.chromeState = FeedChromeVisibility.full,
+    this.onSurfaceTap,
+    this.onPlaybackChange,
   });
 
   final FeedPost post;
@@ -52,14 +54,18 @@ class ImmersivePostCard extends StatefulWidget {
 
   final bool isLiked;
   final bool isRefeeded;
-  final bool isSaved;
-  final bool isMoreExpanded;
+
+  /// Id of the signed-in viewer; decides whether the top creator header
+  /// shows "Follow" (other creators only, never the viewer's own post).
+  final String currentUserId;
+
+  /// Live follow-graph access for the top creator header's Follow toggle.
+  final SocialGraphRemoteDataSource socialGraphDataSource;
+
   final VoidCallback onLike;
   final VoidCallback onComment;
   final VoidCallback onRefeed;
-  final VoidCallback onSave;
   final VoidCallback onShare;
-  final VoidCallback onMore;
   final VoidCallback onGift;
 
   /// Tapping the avatar opens the creator preview; tapping the name can
@@ -72,6 +78,18 @@ class ImmersivePostCard extends StatefulWidget {
   /// value; the immersive surface tap is forwarded through [MediaLayer].
   final FeedChromeVisibility chromeState;
 
+  /// Forwarded to [MediaLayer] so the host pager can drive the chrome
+  /// state machine from a single tap on the immersive surface, and so
+  /// the video player knows the real chrome stage (its seek timeline
+  /// shows only in `full` and its taps are reveal gestures otherwise).
+  /// Previously these were accepted by the pager-facing cards but never
+  /// forwarded here, so the player always saw the default `full`.
+  final void Function(FeedSurfaceTapIntent intent)? onSurfaceTap;
+
+  /// Forwarded to [MediaLayer] so the host knows when the video
+  /// actually starts/stops playing (arms the chrome auto-hide timer).
+  final void Function(bool isPlaying)? onPlaybackChange;
+
   @override
   State<ImmersivePostCard> createState() => _ImmersivePostCardState();
 }
@@ -81,9 +99,37 @@ class _ImmersivePostCardState extends State<ImmersivePostCard> {
   static const double _contentInset =
       FeedImmersiveTheme.contentHorizontalPadding;
 
+  /// Reserved height of the feed top bar below the status bar (logo row +
+  /// Videos/Photos/Live tabs), matching the overlay height the shell
+  /// reserves above the pager.
+  static const double _topChromeHeight = 104;
+
+  /// Gap between the bottom of the feed top bar and the creator header.
+  static const double _topHeaderGap = 10;
+
   final HeartBurstController _burst = HeartBurstController();
 
   FeedPost get _contentPost => widget.post.displayedPost;
+
+  /// The author shown in the chrome. Mirrors [CaptionLayer]: a quote
+  /// refeed is attributed to the quoter, any other post to its original
+  /// author.
+  FeedPost get _visibleAuthor =>
+      widget.post.isQuoteRefeed ? widget.post : _contentPost;
+
+  /// Handle for the top header: the `@username` from the profiles join
+  /// when available, else the post meta only when it already looks like a
+  /// handle. Anything else (e.g. "Featured", "Synced from server") is not
+  /// a handle and is dropped so the subline never shows junk.
+  String get _visibleHandle {
+    final handle = (_visibleAuthor.authorHandle ?? '').trim();
+    if (handle.isNotEmpty) return handle;
+    final meta = _visibleAuthor.meta.trim();
+    return meta.startsWith('@') ? meta : '';
+  }
+
+  bool _isVerified(FeedPost content) =>
+      content.postType?.toLowerCase().contains('verified') ?? false;
 
   /// Whether the right-side social action rail should be visible AND
   /// interactive for this post. In `hidden` it must not eat taps; in
@@ -121,6 +167,9 @@ class _ImmersivePostCardState extends State<ImmersivePostCard> {
                 post: _contentPost,
                 isActive: widget.isActive,
                 onDoubleTapLike: _handleDoubleTapLike,
+                onSurfaceTap: widget.onSurfaceTap,
+                onPlaybackChange: widget.onPlaybackChange,
+                chromeState: widget.chromeState,
               ),
             ),
           ),
@@ -132,7 +181,39 @@ class _ImmersivePostCardState extends State<ImmersivePostCard> {
           // 3. Layered edge treatment protecting the caption/rail.
           const Positioned.fill(child: ReadabilityScrims()),
 
-          // 4. Bottom-left text overlay. Only visible in the full chrome
+          // 4. Top creator header: avatar, bold name + Follow, "@handle ·
+          //    time". Sits below the feed top bar (logo + Videos/Photos/
+          //    Live tabs), whose reserved height is the status-bar inset +
+          //    104. Hides/shows with the same social chrome stages as the
+          //    action rail (socialOnly and full).
+          Positioned(
+            left: _contentInset,
+            right: _contentInset,
+            top:
+                MediaQuery.of(context).padding.top +
+                _topChromeHeight +
+                _topHeaderGap,
+            child: _ChromeStageOverlay(
+              visible: _socialChromeVisible,
+              active: widget.isActive,
+              offset: const Offset(0, -0.025),
+              child: TopCreatorHeader(
+                authorId: _visibleAuthor.userId,
+                authorName: _visibleAuthor.authorName,
+                handle: _visibleHandle,
+                createdAtMillis: _visibleAuthor.createdAtMillis,
+                avatarUrl: _visibleAuthor.avatarUrl,
+                avatarHeroTag: 'creator-avatar-${widget.post.id}',
+                isVerified: _isVerified(_visibleAuthor),
+                isOwnPost: _visibleAuthor.userId == widget.currentUserId,
+                socialGraphDataSource: widget.socialGraphDataSource,
+                onAvatar: widget.onAvatar,
+                onCreatorName: widget.onCreatorName,
+              ),
+            ),
+          ),
+
+          // 5. Bottom-left text overlay. Only visible in the full chrome
           //    stage; hidden chrome never reveals it.
           Positioned(
             left: _contentInset,
@@ -141,14 +222,11 @@ class _ImmersivePostCardState extends State<ImmersivePostCard> {
             child: _ChromeStageOverlay(
               visible: _fullChromeVisible,
               active: widget.isActive,
-              child: CaptionLayer(
-                post: widget.post,
-                onCreatorTap: widget.onCreatorName ?? widget.onAvatar,
-              ),
+              child: CaptionLayer(post: widget.post),
             ),
           ),
 
-          // 5. Right action rail. Visible + interactive in socialOnly
+          // 6. Right action rail. Visible + interactive in socialOnly
           //    and full; fully ignored (no opacity hit-test) in hidden.
           Positioned(
             right: FeedImmersiveTheme.railRightInset,
@@ -162,28 +240,19 @@ class _ImmersivePostCardState extends State<ImmersivePostCard> {
                   likesCount: widget.post.likesCount,
                   commentsCount: widget.post.commentsCount,
                   refeedsCount: widget.post.refeedsCount,
-                  viewsCount: widget.post.viewsCount,
                   isLiked: widget.isLiked,
                   isRefeeded: widget.isRefeeded,
-                  isSaved: widget.isSaved,
-                  isMoreExpanded: widget.isMoreExpanded,
-                  avatarText: _contentPost.authorName,
-                  avatarUrl: _contentPost.avatarUrl,
                   onLike: widget.onLike,
                   onComment: widget.onComment,
                   onRefeed: widget.onRefeed,
-                  onMore: widget.onMore,
-                  onSave: widget.onSave,
                   onGift: widget.onGift,
                   onShare: widget.onShare,
-                  onAvatar: widget.onAvatar,
-                  avatarHeroTag: 'creator-avatar-${widget.post.id}',
                 ),
               ),
             ),
           ),
 
-          // 6. Double-tap heart burst.
+          // 7. Double-tap heart burst.
           Positioned.fill(child: HeartBurst(controller: _burst)),
         ],
       ),

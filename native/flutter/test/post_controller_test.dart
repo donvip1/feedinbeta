@@ -71,19 +71,19 @@ void main() {
     expect(repository.likeCalls, 1);
   });
 
-  test('More state persists for the post family', () {
+  test('Save state persists for the post family', () async {
     final repository = _PostRepository();
     final container = ProviderContainer();
     addTearDown(container.dispose);
     final args = PostControllerArgs(post: post, repository: repository);
 
-    container.read(postControllerProvider(args).notifier).toggleMore();
-    expect(container.read(postControllerProvider(args)).isMoreExpanded, isTrue);
+    await container.read(postControllerProvider(args).notifier).toggleSave();
+    expect(container.read(postControllerProvider(args)).isSaved, isTrue);
     expect(
       container
           .read(postControllerProvider(args).notifier)
           .state
-          .isMoreExpanded,
+          .isSaved,
       isTrue,
     );
   });

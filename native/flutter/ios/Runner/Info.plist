@@ -45,5 +45,10 @@
 	<true/>
 	<key>UIApplicationSupportsIndirectInputEvents</key>
 	<true/>
+	<!-- Feed video downloads (gal): saving to the photo library. -->
+	<key>NSPhotoLibraryAddUsageDescription</key>
+	<string>Save videos from your feed to your photo library.</string>
+	<key>NSPhotoLibraryUsageDescription</key>
+	<string>Save videos from your feed to the feedIn album in your photo library.</string>
 </dict>
 </plist>

@@ -57,4 +57,12 @@ class BackgroundSyncScheduler {
       existingWorkPolicy: ExistingPeriodicWorkPolicy.keep,
     );
   }
+
+  /// Cancel a previously registered periodic sync, if any. Needed when the
+  /// user turns background running off: merely skipping [register] would
+  /// leave an already-registered task running under
+  /// [ExistingPeriodicWorkPolicy.keep].
+  Future<void> cancel() async {
+    await Workmanager().cancelByUniqueName(_feedinBackgroundSyncUniqueName);
+  }
 }
