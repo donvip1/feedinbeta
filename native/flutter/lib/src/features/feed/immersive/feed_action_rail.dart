@@ -3,6 +3,7 @@ import 'dart:ui' as ui;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
+import '../../../core/media/cached_image.dart';
 import 'feed_immersive_theme.dart';
 import 'hero_transition_layer.dart';
 
@@ -224,10 +225,10 @@ class _RailAvatarState extends State<_RailAvatar> {
       ),
       child: ClipOval(
         child: hasImage
-            ? Image.network(
-                widget.avatarUrl!,
-                fit: BoxFit.cover,
-                errorBuilder: (_, _, _) => _AvatarFallback(initial),
+            ? CachedCircleAvatar(
+                url: widget.avatarUrl,
+                radius: FeedImmersiveTheme.avatarSize / 2,
+                fallback: _AvatarFallback(initial),
               )
             : _AvatarFallback(initial),
       ),

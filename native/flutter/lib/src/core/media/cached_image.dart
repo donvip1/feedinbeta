@@ -38,6 +38,8 @@ class CachedImage extends StatelessWidget {
     this.placeholderColor,
     this.placeholder,
     this.errorWidget,
+    this.memCacheWidth,
+    this.memCacheHeight,
   });
 
   /// The remote image URL. When null or empty, the error/placeholder box is
@@ -46,6 +48,13 @@ class CachedImage extends StatelessWidget {
 
   final double? width;
   final double? height;
+
+  /// Downsample the decoded image to (at most) this many physical pixels.
+  /// Pass the on-screen size × devicePixelRatio so a full-screen photo or a
+  /// 38px avatar never decodes the full-resolution original — the old
+  /// feed photo path decoded every image at native resolution.
+  final int? memCacheWidth;
+  final int? memCacheHeight;
 
   /// How the image is inscribed into its box. Defaults to [BoxFit.cover].
   final BoxFit fit;
@@ -77,6 +86,8 @@ class CachedImage extends StatelessWidget {
         width: width,
         height: height,
         fit: fit,
+        memCacheWidth: memCacheWidth,
+        memCacheHeight: memCacheHeight,
         placeholder: (_, __) => _placeholder(),
         errorWidget: (_, __, ___) => _error(),
       );
@@ -159,6 +170,11 @@ class CachedCircleAvatar extends StatelessWidget {
           width: diameter,
           height: diameter,
           fit: BoxFit.cover,
+          // Decode at display size × device pixel ratio instead of the
+          // full-resolution original.
+          memCacheWidth: (diameter *
+                  MediaQuery.of(context).devicePixelRatio)
+              .round(),
           errorWidget: fallbackWidget,
         ),
       ),

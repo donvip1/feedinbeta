@@ -40,6 +40,18 @@ class ReelPreloader {
     }
   }
 
+  /// Warm exactly the given URLs (typically the next few reels after the
+  /// active one). Prefer this over [preloadAround] when the caller already
+  /// knows the upcoming URLs, so swiping doesn't allocate a list of every
+  /// post's URL on every page change.
+  void preloadNext(Iterable<String?> urls) {
+    for (final url in urls) {
+      if (url != null && url.isNotEmpty) {
+        unawaited(_warm(url));
+      }
+    }
+  }
+
   Future<void> _warm(String url) async {
     if (_inFlight.contains(url)) return;
     _inFlight.add(url);

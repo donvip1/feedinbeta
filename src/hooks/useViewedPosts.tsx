@@ -61,7 +61,9 @@ export function useViewedPosts(): ViewedPostsState {
     loadViewedPosts();
   }, [user]);
 
-  // Batch flush pending views to database
+  // Batch flush pending views to database. Views are independent RPCs, so
+  // flush them in parallel: the old sequential for/await loop made a
+  // 10-view batch take 10 round trips back-to-back on scroll.
   const flushPendingViews = useCallback(async () => {
     if (!user || pendingViews.current.size === 0) return;
 
@@ -69,23 +71,25 @@ export function useViewedPosts(): ViewedPostsState {
     pendingViews.current.clear();
 
     // Record views in batch (fire and forget)
-    for (const [postId, mediaType] of viewsToFlush) {
-      try {
-        await supabase.rpc('record_post_view', { p_post_id: postId });
-        
-        // Also track media preference if media type is provided
-        if (mediaType) {
-          await supabase.rpc('track_media_preference' as any, {
-            p_user_id: user.id,
-            p_media_type: mediaType,
-            p_watch_duration: null,
-            p_completed: false,
-          });
+    await Promise.allSettled(
+      viewsToFlush.map(async ([postId, mediaType]) => {
+        try {
+          await supabase.rpc('record_post_view', { p_post_id: postId });
+
+          // Also track media preference if media type is provided
+          if (mediaType) {
+            await supabase.rpc('track_media_preference' as any, {
+              p_user_id: user.id,
+              p_media_type: mediaType,
+              p_watch_duration: null,
+              p_completed: false,
+            });
+          }
+        } catch (err) {
+          console.error('Error recording post view:', err);
         }
-      } catch (err) {
-        console.error('Error recording post view:', err);
-      }
-    }
+      })
+    );
   }, [user]);
 
   // Flush on unmount, visibility change, or when user changes

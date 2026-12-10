@@ -3,6 +3,7 @@ import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
+import '../../../core/media/cached_image.dart';
 import 'feed_immersive_theme.dart';
 
 /// Full-bleed horizontal carousel of photos for the immersive feed.
@@ -109,6 +110,12 @@ class _PhotoCarouselState extends State<PhotoCarousel> {
 
 /// A single carousel image: prefers a valid local file, falls back to network,
 /// and finally to a dark broken-image placeholder.
+///
+/// Both paths are downsampled to the screen width in physical pixels and the
+/// network path is disk-cached (shared store with the reel preloader), so a
+/// photo is downloaded once and never decoded at full camera resolution.
+/// The old code used bare `Image.network` / `Image.file`: no disk cache, so
+/// every swipe back re-downloaded, and every frame decoded the original.
 class _CarouselImage extends StatelessWidget {
   const _CarouselImage({required this.url, required this.localPath});
 
@@ -119,6 +126,11 @@ class _CarouselImage extends StatelessWidget {
   Widget build(BuildContext context) {
     final path = localPath;
     final hasLocalFile = path != null && File(path).existsSync();
+    // Physical pixels across the screen: the largest this full-bleed image
+    // can ever be displayed at.
+    final pixelWidth = (MediaQuery.of(context).size.width *
+            MediaQuery.of(context).devicePixelRatio)
+        .round();
 
     if (hasLocalFile) {
       return Image.file(
@@ -126,24 +138,23 @@ class _CarouselImage extends StatelessWidget {
         fit: BoxFit.contain,
         width: double.infinity,
         height: double.infinity,
-        errorBuilder: (context, error, stackTrace) => _networkImage(),
+        cacheWidth: pixelWidth,
+        errorBuilder: (context, error, stackTrace) => _networkImage(pixelWidth),
       );
     }
 
-    return _networkImage();
+    return _networkImage(pixelWidth);
   }
 
-  Widget _networkImage() {
-    return Image.network(
-      url,
+  Widget _networkImage(int pixelWidth) {
+    return CachedImage(
+      url: url,
       fit: BoxFit.contain,
       width: double.infinity,
       height: double.infinity,
-      loadingBuilder: (context, child, progress) {
-        if (progress == null) return child;
-        return const _PhotoPlaceholder();
-      },
-      errorBuilder: (context, error, stackTrace) => const _PhotoError(),
+      memCacheWidth: pixelWidth,
+      placeholder: const _PhotoPlaceholder(),
+      errorWidget: const _PhotoError(),
     );
   }
 }

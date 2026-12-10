@@ -1,4 +1,4 @@
-import { useState, useEffect, useRef, useCallback, Fragment } from 'react';
+import { useState, useEffect, useRef, useCallback, useMemo, memo } from 'react';
 import { useNavigate, useLocation } from 'react-router-dom';
 import { useAuth } from '@/hooks/useAuth';
 import { useToast } from '@/hooks/use-toast';
@@ -34,9 +34,102 @@ import { PullToRefresh } from '@/components/feed/PullToRefresh';
 import { SwipeableTabs } from '@/components/feed/SwipeableTabs';
 import { useNativeFeatures } from '@/hooks/useNativeFeatures';
 import { useFeedPreloader } from '@/hooks/useFeedPreloader';
-import { batchPrefetchCounts } from '@/hooks/useProfileCounts';
 import { useFeedAds, injectAdsIntoPosts, trackAdImpression } from '@/hooks/useFeedAds';
 import { cn } from '@/lib/utils';
+
+// How many posts render on first paint; the near-bottom handler reveals 10
+// more at a time from the already-fetched list (see below). Rendering the
+// whole 100-post rotation at once mounted ~100 video elements, ~100 realtime
+// channels and ~600 status queries before the user saw a single post.
+const INITIAL_RENDER_COUNT = 20;
+const LOAD_MORE_COUNT = 10;
+
+interface FeedPostRowProps {
+  post: any;
+  userId?: string;
+  isPromoted: boolean;
+  promoterName?: string;
+  boostLevel?: string;
+  allPosts: any[];
+  allVideoPosts: any[];
+  activeTab: 'videos' | 'photosText' | 'live';
+  layoutType: 'video' | 'photo-text';
+  globalMuted: boolean;
+  isGlobalImmersive: boolean;
+  onCommentsOpenChange: (open: boolean) => void;
+  onInteractionStart: () => void;
+  onInteractionEnd: () => void;
+  onMarkAsViewed: (postId: string) => void;
+  onGlobalMuteToggle: () => void;
+  onImmersiveModeChange: (isImmersive: boolean) => void;
+  onRevealNav: () => void;
+}
+
+// One memoised row per post. Feed re-renders on every scroll chrome toggle
+// (showNav) and pull-to-refresh tick; without this, the inline per-post
+// closures created in the map defeated ImmersivePostCard's memo() and every
+// mounted card re-rendered on each of those renders. All callbacks here are
+// stable (or built with useCallback from the post id), so a row only
+// re-renders when its own post object or the list identity changes.
+const FeedPostRow = memo(function FeedPostRow({
+  post,
+  userId,
+  isPromoted,
+  promoterName,
+  boostLevel,
+  allPosts,
+  allVideoPosts,
+  activeTab,
+  layoutType,
+  globalMuted,
+  isGlobalImmersive,
+  onCommentsOpenChange,
+  onInteractionStart,
+  onInteractionEnd,
+  onMarkAsViewed,
+  onGlobalMuteToggle,
+  onImmersiveModeChange,
+  onRevealNav,
+}: FeedPostRowProps) {
+  const handlePostView = useCallback(() => {
+    if (post._isAd && post._adData && userId) {
+      trackAdImpression(userId, post._adData.ad_id);
+    } else {
+      onMarkAsViewed(post.id);
+    }
+  }, [post._isAd, post._adData, post.id, userId, onMarkAsViewed]);
+
+  return (
+    <div
+      className={cn(
+        // Videos tab: snap scrolling (TikTok-style)
+        // Photo+ tab: no snap, free-flowing with card spacing
+        activeTab === 'videos' && 'snap-start snap-always',
+        activeTab === 'photosText' && 'mb-2 mx-3'
+      )}
+    >
+      <ImmersivePostCard
+        post={post}
+        isPromoted={isPromoted}
+        promoterName={promoterName}
+        boostLevel={boostLevel}
+        onCommentsOpenChange={onCommentsOpenChange}
+        onInteractionStart={onInteractionStart}
+        onInteractionEnd={onInteractionEnd}
+        onView={handlePostView}
+        allPosts={allPosts}
+        allVideoPosts={allVideoPosts}
+        onMarkAsViewed={onMarkAsViewed}
+        layoutType={layoutType}
+        globalMuted={globalMuted}
+        onGlobalMuteToggle={onGlobalMuteToggle}
+        onImmersiveModeChange={onImmersiveModeChange}
+        onImmersiveTap={onRevealNav}
+        isGlobalImmersive={isGlobalImmersive}
+      />
+    </div>
+  );
+});
 
 const Feed = () => {
   const navigate = useNavigate();
@@ -58,7 +151,6 @@ const Feed = () => {
   const [selectedMedia, setSelectedMedia] = useState<{ url: string; type: 'image' | 'video'; file: File }[]>([]);
   const [currentMediaIndex, setCurrentMediaIndex] = useState(0);
   const [isCommentsOpen, setIsCommentsOpen] = useState(false);
-  const [isInteracting, setIsInteracting] = useState(false);
   const [showNav, setShowNav] = useState(true);
   // Mobile parity: on phone widths the feed opens in the fullscreen immersive
   // mode, like the Flutter app. Desktop keeps the previous non-immersive feed.
@@ -68,12 +160,15 @@ const Feed = () => {
   const [showLiveViewer, setShowLiveViewer] = useState(false); // Fullscreen live content viewer
   const scrollTimeout = useRef<NodeJS.Timeout | null>(null);
   const topBarHideTimer = useRef<NodeJS.Timeout | null>(null); // Immersive top-bar auto-hide (Flutter 2s delay)
-  const lastScrollY = useRef(0);
   const { viewedPostIds, markAsViewed } = useViewedPosts();
   const initialViewedRef = useRef<string[]>([]);
   const hasInitializedRef = useRef(false);
   const [displayPosts, setDisplayPosts] = useState<any[]>([]);
-  const allLoadedPostsRef = useRef<any[]>([]);
+  // Full ads-injected list for the active tab; only the first
+  // revealedCountRef.current items are rendered (windowing, see below).
+  const fullDisplayRef = useRef<any[]>([]);
+  const revealedCountRef = useRef(INITIAL_RENDER_COUNT);
+  const displayListKeyRef = useRef('');
   
   const allVideoPostsRef = useRef<any[]>([]);
   const [isLoadingMore, setIsLoadingMore] = useState(false);
@@ -173,6 +268,10 @@ const Feed = () => {
     // Only poll when user is actively on the live tab
     refetchInterval: activeTab === 'live' ? 15000 : false, // 15s only on live tab
     staleTime: 1000 * 60 * 2, // 2 minutes
+    // Do not fetch at all until the user opens the Live tab: on the feed's
+    // first paint this query cost 2 list queries + a profiles query for
+    // content that is not on screen.
+    enabled: !!user && activeTab === 'live',
   });
 
   // Fetch inline live content for For You feed (separate query for inline cards)
@@ -464,18 +563,21 @@ const Feed = () => {
     
     const newSessionKey = Date.now();
     console.log('[Feed] Component mounted - new session key:', newSessionKey);
-    feedCache.clear();
+    // NOTE: the IndexedDB feed cache is deliberately NOT cleared here (or
+    // on foreground return below). The cached page is the instant first
+    // paint below; the fresh fetch below still runs and replaces it, so
+    // rotation freshness is unchanged. Clearing it on every mount defeated
+    // the cache entirely.
     setFeedSessionKey(newSessionKey);
     mountTimeRef.current = newSessionKey;
   }, []);
-  
+
   // Also generate new session key when user returns to app from background
   useEffect(() => {
     const handleVisibilityChange = () => {
       if (document.visibilityState === 'visible' && user) {
         const newSessionKey = Date.now();
         console.log('[Feed] App returned to foreground - new session key:', newSessionKey);
-        feedCache.clear();
         setFeedSessionKey(newSessionKey);
       }
     };
@@ -484,25 +586,22 @@ const Feed = () => {
     return () => document.removeEventListener('visibilitychange', handleVisibilityChange);
   }, [user]);
 
-  // Separate queries for each tab - ALWAYS fetches fresh from rotation system
-  // Videos tab - fetches rotated posts then filters to video only
-  const { data: videoPosts, isLoading: isLoadingVideos, refetch: refetchVideos } = useQuery({
-    queryKey: ['feed-posts-videos', user?.id, feedSessionKey],
+  // ONE shared fetch for both tabs, split client-side below. Previously the
+  // Videos and Photos tabs each ran their own useQuery that called the same
+  // rotation RPC (p_limit 100) + the same 100-row enrichment query, so every
+  // feed open cost 2x RPC + 2x enrichment for the exact same 100 posts.
+  // The rotation order is unchanged: both tabs still derive from the same
+  // single ordered list, filtered exactly as before.
+  const { data: allPosts, isLoading, refetch } = useQuery({
+    queryKey: ['feed-posts', user?.id, feedSessionKey],
     queryFn: async () => {
       if (!user) return [];
-      console.log('[Feed] Fetching fresh video posts with session rotation:', feedSessionKey);
-      
+      console.log('[Feed] Fetching fresh posts with session rotation:', feedSessionKey);
+
       // Pass feedSessionKey to get different random order each visit
-      const allPosts = await fetchTabPosts('forYou', user.id, feedSessionKey);
-      
-      // Filter for video posts only
-      const videosOnly = allPosts.filter((p: any) => 
-        p.media_type === 'video' || 
-        (p.original_post?.media_type === 'video')
-      );
-      
-      console.log('[Feed] Got', videosOnly.length, 'video posts (total:', allPosts.length, ')');
-      return videosOnly;
+      const posts = await fetchTabPosts('forYou', user.id, feedSessionKey);
+      console.log('[Feed] Got', posts.length, 'posts');
+      return posts;
     },
     enabled: !!user,
     staleTime: 0, // Always consider stale to trigger refetch on navigation
@@ -510,50 +609,49 @@ const Feed = () => {
     refetchOnWindowFocus: false, // We handle this manually
   });
 
-  // Photos & Text tab - fetches rotated posts then filters to non-video
-  const { data: photosTextPosts, isLoading: isLoadingPhotosText, refetch: refetchPhotosText } = useQuery({
-    queryKey: ['feed-posts-photos-text', user?.id, feedSessionKey],
-    queryFn: async () => {
-      if (!user) return [];
-      console.log('[Feed] Fetching fresh photo/text posts with session rotation:', feedSessionKey);
-      
-      // Pass feedSessionKey to get different random order each visit
-      const allPosts = await fetchTabPosts('forYou', user.id, feedSessionKey);
-      
-      // Filter for non-video posts (images, text, styled text)
-      const nonVideos = allPosts.filter((p: any) => 
-        p.media_type !== 'video' && 
-        (!p.original_post || p.original_post.media_type !== 'video')
-      );
-      
-      console.log('[Feed] Got', nonVideos.length, 'photo/text posts (total:', allPosts.length, ')');
-      return nonVideos;
-    },
-    enabled: !!user,
-    staleTime: 0, // Always consider stale to trigger refetch on navigation  
-    gcTime: 0, // Don't cache - always get fresh
-    refetchOnWindowFocus: false, // We handle this manually
-  });
+  // Per-tab views of the single rotation list (same filters as before)
+  const videoPosts = useMemo(
+    () =>
+      (allPosts || []).filter(
+        (p: any) => p.media_type === 'video' || p.original_post?.media_type === 'video'
+      ),
+    [allPosts]
+  );
+  const photosTextPosts = useMemo(
+    () =>
+      (allPosts || []).filter(
+        (p: any) =>
+          p.media_type !== 'video' &&
+          (!p.original_post || p.original_post.media_type !== 'video')
+      ),
+    [allPosts]
+  );
 
   // Derive current posts based on active tab
   const posts = activeTab === 'videos' ? videoPosts : photosTextPosts;
-  const isLoading = activeTab === 'videos' ? isLoadingVideos : isLoadingPhotosText;
-  const refetch = activeTab === 'videos' ? refetchVideos : refetchPhotosText;
 
-  // Update refs when posts change and prefetch profile counts for INSTANT display
+  // Instant first paint: while the fresh rotation is loading, show the
+  // previous session's cached page (5-min TTL in IndexedDB) for this tab.
+  // The fresh fetch above still runs and replaces it as soon as it lands,
+  // so this is stale-while-revalidate, not stale data.
+  const cachedTabPosts = useMemo(() => {
+    if (!cachedPosts.length) return [];
+    return cachedPosts.filter((p: any) =>
+      activeTab === 'videos'
+        ? p.media_type === 'video' || p.original_post?.media_type === 'video'
+        : p.media_type !== 'video' &&
+          (!p.original_post || p.original_post.media_type !== 'video')
+    );
+  }, [cachedPosts, activeTab]);
+  const effectivePosts = posts && posts.length > 0 ? posts : isLoading ? cachedTabPosts : posts;
+
+  // Update refs when posts change
   useEffect(() => {
     if (posts && posts.length > 0) {
-      allLoadedPostsRef.current = posts;
-      allVideoPostsRef.current = posts.filter((p: any) => 
-        p.media_type === 'video' || 
+      allVideoPostsRef.current = posts.filter((p: any) =>
+        p.media_type === 'video' ||
         ((p.post_type === 'refeed' || p.post_type === 'quote') && p.original_post?.media_type === 'video')
       );
-      
-      // INSTANT: Batch prefetch all post authors' profile counts
-      const userIds = posts.map((p: any) => p.user_id).filter(Boolean);
-      if (userIds.length > 0) {
-        batchPrefetchCounts(userIds);
-      }
     }
   }, [posts]);
 
@@ -590,16 +688,26 @@ const Feed = () => {
     refetch();
   }, [refetch]));
 
-  // Initialize display posts and handle infinite scroll - inject sponsored ads
+  // Build the display list (with sponsored ads injected) and render only
+  // the first window of it. The full fetched rotation (up to 100 posts) used
+  // to render all at once; now only INITIAL_RENDER_COUNT mount and the
+  // near-bottom handler below reveals LOAD_MORE_COUNT more at a time from
+  // the already-fetched list — no extra network. The revealed count is kept
+  // across refetches/ads arriving, and reset only when the underlying list
+  // changes (tab switch or new session), so scrolling depth survives.
   useEffect(() => {
-    if (posts) {
-      // Inject sponsored ads every 4 posts for higher visibility
-      const postsWithAds = feedAds && feedAds.length > 0 
-        ? injectAdsIntoPosts(posts, feedAds as any, 4)
-        : posts;
-      setDisplayPosts(postsWithAds);
+    // Inject sponsored ads every 4 posts for higher visibility
+    const postsWithAds = feedAds && feedAds.length > 0
+      ? injectAdsIntoPosts(effectivePosts, feedAds as any, 4)
+      : effectivePosts;
+    fullDisplayRef.current = postsWithAds;
+    const listKey = `${activeTab}:${feedSessionKey}`;
+    if (displayListKeyRef.current !== listKey) {
+      displayListKeyRef.current = listKey;
+      revealedCountRef.current = INITIAL_RENDER_COUNT;
     }
-  }, [posts, feedAds]);
+    setDisplayPosts(postsWithAds.slice(0, revealedCountRef.current));
+  }, [effectivePosts, feedAds, activeTab, feedSessionKey]);
 
   // Infinite scroll handler - NO cycling, posts only appear once until database allows reset
   useEffect(() => {
@@ -615,6 +723,8 @@ const Feed = () => {
       // scrolling between videos and reveal it shortly after scrolling
       // stops (mobile parity). In normal (non-immersive) mode the header
       // and bottom bar are pinned like the mobile app and never hide.
+      // setShowNav with the same value bails out of re-rendering, so the
+      // per-event calls below are cheap once rows are memoised.
       if (isImmersiveMode) {
         setShowNav(false);
         if (scrollTimeout.current) {
@@ -627,31 +737,24 @@ const Feed = () => {
 
       const isNearBottom = scrollTop + clientHeight >= scrollHeight - 500;
 
-      if (isNearBottom && allLoadedPostsRef.current.length > 0 && !isLoadingMore) {
+      if (isNearBottom && revealedCountRef.current < fullDisplayRef.current.length && !isLoadingMore) {
         // Show skeleton loading
         setIsLoadingMore(true);
-        
-        // Debounce loading more posts
+
+        // Debounce revealing more posts
         if (debounceTimer) clearTimeout(debounceTimer);
         debounceTimer = setTimeout(() => {
-          setDisplayPosts(prev => {
-            const currentIds = new Set(prev.map(p => p.id));
-            const postsToAdd = allLoadedPostsRef.current.filter(p => !currentIds.has(p.id));
-            
-            if (postsToAdd.length > 0) {
-              return [...prev, ...postsToAdd.slice(0, 10)];
-            }
-            
-            // No more new posts - don't cycle, just stop loading
-            // The database will reset view history when 90%+ posts are viewed
-            return prev;
-          });
+          revealedCountRef.current = Math.min(
+            revealedCountRef.current + LOAD_MORE_COUNT,
+            fullDisplayRef.current.length
+          );
+          setDisplayPosts(fullDisplayRef.current.slice(0, revealedCountRef.current));
           setIsLoadingMore(false);
         }, 300);
       }
     };
 
-    container.addEventListener('scroll', handleScroll);
+    container.addEventListener('scroll', handleScroll, { passive: true });
     return () => {
       container.removeEventListener('scroll', handleScroll);
       if (debounceTimer) clearTimeout(debounceTimer);
@@ -696,55 +799,38 @@ const Feed = () => {
     localStorage.setItem('currentUserId', user.id);
   }, [user, authLoading, navigate]);
 
-  useEffect(() => {
-    const handleScroll = () => {
-      // Pinned chrome in normal mode: the header and bottom bar never hide
-      // on scroll outside immersive fullscreen (mobile parity).
-      if (!isImmersiveMode) return;
+  // NOTE: the old window scroll listener lived here. It is removed: the
+  // feed scrolls inside its own container (see the handler above), so
+  // window.scrollY never changes on this page and the listener only ever
+  // re-ran setShowNav per event. Chrome hiding on interaction is handled
+  // by handleInteractionStart/End below.
 
-      // Hide nav when user is interacting or scrolling
-      if (isInteracting) {
-        setShowNav(false);
-        return;
-      }
-
-      setShowNav(false);
-      
-      // Clear existing timeout
-      if (scrollTimeout.current) {
-        clearTimeout(scrollTimeout.current);
-      }
-
-      // Show nav after user stops scrolling
-      scrollTimeout.current = setTimeout(() => {
-        if (!isInteracting) {
-          setShowNav(true);
-        }
-      }, 150);
-
-      lastScrollY.current = window.scrollY;
-    };
-
-    window.addEventListener('scroll', handleScroll);
-    return () => {
-      window.removeEventListener('scroll', handleScroll);
-      if (scrollTimeout.current) {
-        clearTimeout(scrollTimeout.current);
-      }
-    };
-  }, [isInteracting, isImmersiveMode]);
-
-  const handleInteractionStart = () => {
-    setIsInteracting(true);
+  const handleInteractionStart = useCallback(() => {
     // Only immersive fullscreen hides the chrome on interaction; in normal
     // mode the header and bottom bar stay pinned (mobile parity).
     if (isImmersiveMode) setShowNav(false);
-  };
+  }, [isImmersiveMode]);
 
-  const handleInteractionEnd = () => {
-    setIsInteracting(false);
+  const handleInteractionEnd = useCallback(() => {
     if (isImmersiveMode) setShowNav(true);
-  };
+  }, [isImmersiveMode]);
+
+  // Stable tap handler for rows: reveals the top bar in immersive mode.
+  const handleRevealNav = useCallback(() => {
+    setShowNav(true);
+  }, []);
+
+  // The scroll container needs TWO refs on the same element: usePullToRefresh
+  // (touch handlers) and useScrollPosition (save/restore). Previously only
+  // the pull-to-refresh ref was attached, so scroll-position restore and the
+  // scrollToTop navigation state silently did nothing (null ref).
+  const setContainerRefs = useCallback(
+    (el: HTMLDivElement | null) => {
+      (containerRef as React.MutableRefObject<HTMLDivElement | null>).current = el;
+      (scrollContainerRef as React.MutableRefObject<HTMLDivElement | null>).current = el;
+    },
+    [containerRef, scrollContainerRef]
+  );
 
   const handleCreatePost = () => {
     // Pause all videos when opening post creation
@@ -926,7 +1012,7 @@ const Feed = () => {
         tabCount={tabs.length}
       >
         <div
-          ref={containerRef}
+          ref={setContainerRefs}
           className={cn(
             "w-full mx-auto overflow-y-scroll scroll-smooth native-scroll-container relative",
             // Videos tab uses snap scrolling (TikTok-style), Photo+ uses free-flowing (Facebook-style)
@@ -997,49 +1083,29 @@ const Feed = () => {
                 video and hides on its own. */}
             {!isImmersiveMode && <div className="h-16" />}
 
-            {displayPosts.map((post, index) => {
-              const uniqueKey = post._cycleKey || post.id;
-              
-              // Handle view tracking - for ads, track impression
-              const handlePostView = () => {
-                if (post._isAd && post._adData && user) {
-                  trackAdImpression(user.id, post._adData.ad_id);
-                } else {
-                  markAsViewed(post.id);
-                }
-              };
-
-              return (
-                <Fragment key={uniqueKey}>
-                    <div className={cn(
-                      // Videos tab: snap scrolling (TikTok-style)
-                      // Photo+ tab: no snap, free-flowing with card spacing
-                      activeTab === 'videos' && "snap-start snap-always",
-                      activeTab === 'photosText' && "mb-2 mx-3"
-                    )}>
-                    <ImmersivePostCard
-                      post={post}
-                      isPromoted={post._isPromoted || post._isSponsored || false}
-                      promoterName={post._promoterId === user?.id ? 'me' : post._promoterName}
-                      boostLevel={post._boostLevel}
-                      onCommentsOpenChange={setIsCommentsOpen}
-                      onInteractionStart={handleInteractionStart}
-                      onInteractionEnd={handleInteractionEnd}
-                      onView={handlePostView}
-                      allPosts={displayPosts}
-                      allVideoPosts={allVideoPostsRef.current}
-                      onMarkAsViewed={markAsViewed}
-                      layoutType={activeTab === 'videos' ? 'video' : 'photo-text'}
-                      globalMuted={globalMuted}
-                      onGlobalMuteToggle={toggleGlobalMute}
-                      onImmersiveModeChange={setIsImmersiveMode}
-                      onImmersiveTap={() => setShowNav(true)}
-                      isGlobalImmersive={isImmersiveMode}
-                    />
-                  </div>
-                </Fragment>
-              );
-            })}
+            {displayPosts.map((post) => (
+              <FeedPostRow
+                key={post._cycleKey || post.id}
+                post={post}
+                userId={user?.id}
+                isPromoted={post._isPromoted || post._isSponsored || false}
+                promoterName={post._promoterId === user?.id ? 'me' : post._promoterName}
+                boostLevel={post._boostLevel}
+                allPosts={displayPosts}
+                allVideoPosts={allVideoPostsRef.current}
+                activeTab={activeTab}
+                layoutType={activeTab === 'videos' ? 'video' : 'photo-text'}
+                globalMuted={globalMuted}
+                isGlobalImmersive={isImmersiveMode}
+                onCommentsOpenChange={setIsCommentsOpen}
+                onInteractionStart={handleInteractionStart}
+                onInteractionEnd={handleInteractionEnd}
+                onMarkAsViewed={markAsViewed}
+                onGlobalMuteToggle={toggleGlobalMute}
+                onImmersiveModeChange={setIsImmersiveMode}
+                onRevealNav={handleRevealNav}
+              />
+            ))}
             
             {isLoadingMore && <InfiniteScrollSkeleton count={2} />}
           </SectionErrorBoundary>
