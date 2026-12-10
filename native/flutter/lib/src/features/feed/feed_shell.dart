@@ -57,6 +57,7 @@ import '../settings/settings_screen.dart';
 import 'feed_post.dart';
 import 'feed_post_pager_screen.dart';
 import 'feed_share_service.dart';
+import 'feed_video_download_flow.dart';
 import 'immersive/comment_sheet.dart';
 import 'immersive/creator_preview_sheet.dart';
 import 'immersive/feed_immersive_theme.dart';
@@ -1536,6 +1537,16 @@ class _FeedScreenState extends State<FeedScreen> with RouteAware {
       await widget.shareService.copyPostLink(post);
       if (!mounted) return;
       setState(() => _message = 'Post link copied.');
+      return;
+    }
+    if (action == FeedShareAction.downloadVideo) {
+      final message = await runFeedVideoDownload(
+        context,
+        post: post,
+        isOnline: _isOnline,
+      );
+      if (!mounted) return;
+      setState(() => _message = message);
       return;
     }
 

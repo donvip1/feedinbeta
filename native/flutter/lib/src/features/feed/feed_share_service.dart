@@ -6,6 +6,7 @@ import '../../data/local/local_feed_repository_contract.dart';
 import '../../core/connectivity/connectivity_service.dart';
 import '../../core/sync/sync_service.dart';
 import 'feed_post.dart';
+import 'feed_video_download_service.dart';
 import 'immersive/feed_immersive_theme.dart';
 
 abstract interface class FeedShareGateway {
@@ -71,7 +72,7 @@ class FeedShareService {
   }
 }
 
-enum FeedShareAction { share, copyLink }
+enum FeedShareAction { share, copyLink, downloadVideo }
 
 Future<FeedShareAction?> showFeedShareSheet(
   BuildContext context, {
@@ -154,6 +155,31 @@ Future<FeedShareAction?> showFeedShareSheet(
             onTap: () =>
                 Navigator.of(sheetContext).pop(FeedShareAction.copyLink),
           ),
+          // Video download lives here — not on the action rail, which is
+          // fixed as Mute / Like / Comment / Repost / Gift / Share — so
+          // the screenshot layout is untouched. Photo posts get no row:
+          // only videos can be downloaded.
+          if (FeedVideoDownloadService.resolveVideoUrl(post) != null)
+            ListTile(
+              leading: const Icon(
+                Icons.download_rounded,
+                color: FeedImmersiveTheme.brandPink,
+              ),
+              title: const Text(
+                'Download video',
+                style: TextStyle(
+                  color: FeedImmersiveTheme.ink,
+                  fontWeight: FontWeight.w800,
+                ),
+              ),
+              subtitle: const Text(
+                'Save this video to your gallery.',
+                style: TextStyle(color: FeedImmersiveTheme.inkMuted),
+              ),
+              onTap: () => Navigator.of(
+                sheetContext,
+              ).pop(FeedShareAction.downloadVideo),
+            ),
         ],
       ),
     ),
