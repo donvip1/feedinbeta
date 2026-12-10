@@ -13,7 +13,6 @@ class PostState {
     required this.likesCount,
     required this.commentsCount,
     required this.refeedsCount,
-    this.isMoreExpanded = false,
     this.likeBusy = false,
     this.saveBusy = false,
     this.refeedBusy = false,
@@ -37,7 +36,6 @@ class PostState {
   final int likesCount;
   final int commentsCount;
   final int refeedsCount;
-  final bool isMoreExpanded;
   final bool likeBusy;
   final bool saveBusy;
   final bool refeedBusy;
@@ -50,7 +48,6 @@ class PostState {
     int? likesCount,
     int? commentsCount,
     int? refeedsCount,
-    bool? isMoreExpanded,
     bool? likeBusy,
     bool? saveBusy,
     bool? refeedBusy,
@@ -65,7 +62,6 @@ class PostState {
       likesCount: likesCount ?? this.likesCount,
       commentsCount: commentsCount ?? this.commentsCount,
       refeedsCount: refeedsCount ?? this.refeedsCount,
-      isMoreExpanded: isMoreExpanded ?? this.isMoreExpanded,
       likeBusy: likeBusy ?? this.likeBusy,
       saveBusy: saveBusy ?? this.saveBusy,
       refeedBusy: refeedBusy ?? this.refeedBusy,

@@ -73,7 +73,10 @@ void main() {
       ),
     );
 
-    expect(find.text('Grace Hopper'), findsOneWidget);
+    // The quoting author's name lives in the top creator header now, not
+    // in the bottom caption — the caption shows only the quote text, the
+    // quoted original, and the audio pill.
+    expect(find.text('Grace Hopper'), findsNothing);
     final quoteCaption = tester.widget<ExpandableCaption>(
       find.byKey(const Key('post-caption-quote-1')),
     );

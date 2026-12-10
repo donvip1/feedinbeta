@@ -4,36 +4,32 @@ import '../feed_post.dart';
 import 'audio_chip.dart';
 import 'bottom_metadata.dart';
 import 'caption_text.dart';
-import 'creator_header.dart';
 import 'feed_immersive_theme.dart';
 
 /// The bottom-left text overlay of an immersive post: an optional re-share
-/// attribution, the creator header, the expandable caption, an optional
-/// location chip, and the pulsing audio chip.
+/// attribution, the expandable caption, an optional location chip, and the
+/// pulsing audio chip.
+///
+/// The creator identity (avatar, name, Follow, "@handle · time") lives at
+/// the top of the post in [TopCreatorHeader], not here.
 ///
 /// Composition-only — it reads everything from [post] (the wrapper, so
-/// re-shares resolve correctly) and forwards creator taps to [onCreatorTap].
+/// re-shares resolve correctly).
 class CaptionLayer extends StatelessWidget {
-  const CaptionLayer({super.key, required this.post, this.onCreatorTap});
+  const CaptionLayer({super.key, required this.post});
 
   final FeedPost post;
-  final VoidCallback? onCreatorTap;
-
-  bool _isVerified(FeedPost content) =>
-      content.postType?.toLowerCase().contains('verified') ?? false;
 
   @override
   Widget build(BuildContext context) {
     final original = post.displayedPost;
-    final visibleAuthor = post.isQuoteRefeed ? post : original;
-    final handle = visibleAuthor.meta.trim();
     final hasLocation = original.location?.trim().isNotEmpty ?? false;
     final visibleCaption = post.isQuoteRefeed ? post.body : original.body;
     final hasCaption = visibleCaption.trim().isNotEmpty;
 
     return Semantics(
       container: true,
-      label: 'Post by ${visibleAuthor.authorName}',
+      label: 'Post by ${original.authorName}',
       child: Column(
         mainAxisSize: MainAxisSize.min,
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -45,14 +41,7 @@ class CaptionLayer extends StatelessWidget {
             ),
             const SizedBox(height: 10),
           ],
-          CreatorHeader(
-            authorName: visibleAuthor.authorName,
-            handle: handle,
-            isVerified: _isVerified(visibleAuthor),
-            onTap: onCreatorTap,
-          ),
           if (hasCaption) ...[
-            const SizedBox(height: 9),
             ExpandableCaption(
               key: Key('post-caption-${post.id}'),
               text: visibleCaption,

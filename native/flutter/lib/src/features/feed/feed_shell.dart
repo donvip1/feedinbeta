@@ -1790,6 +1790,8 @@ class _FeedScreenState extends State<FeedScreen> with RouteAware {
           post: post,
           repository: widget.feedRepository,
           isActive: _routeVisible && index == _activePage,
+          currentUserId: widget.currentUserId,
+          socialGraphDataSource: widget.socialGraphDataSource,
           onCommentRequested: (_) => _openComments(post),
           onRefeedRequested: (controller) => _refeedPost(post, controller),
           onShare: () => _sharePost(post),

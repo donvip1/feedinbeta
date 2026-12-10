@@ -294,6 +294,8 @@ class _FeedPostPagerScreenState extends State<FeedPostPagerScreen>
                   post: post,
                   repository: widget.feedRepository,
                   isActive: _routeVisible && index == _activePage,
+                  currentUserId: widget.currentUserId,
+                  socialGraphDataSource: widget.socialGraphDataSource,
                   onCommentRequested: (controller) =>
                       _openComments(post, controller),
                   onRefeedRequested: (controller) =>
