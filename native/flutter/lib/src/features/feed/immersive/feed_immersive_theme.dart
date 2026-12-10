@@ -254,8 +254,6 @@ class FeedImmersiveTheme {
   static const double progressTrackHeight = 3;
   static const double audioDiscSize = 38;
   static const double audioDiscInset = 3;
-  static const double muteControlRightInset = 10;
-  static const double muteControlBottomInset = 14;
 
   // -------------------------------------------------------------------------
   // Motion durations and curves

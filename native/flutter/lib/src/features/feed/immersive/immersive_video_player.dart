@@ -358,12 +358,6 @@ class _ImmersiveVideoPlayerState extends State<ImmersiveVideoPlayer> {
     });
   }
 
-  /// Flips the shared, session-wide mute flag (web parity: `toggleMute`). The
-  /// notifier listener re-applies volume to this and every other live reel.
-  void _toggleMute() {
-    immersiveFeedMuted.value = !immersiveFeedMuted.value;
-  }
-
   /// True once the controller reports it is actively buffering (network stalls).
   bool _isBuffering(VideoPlayerController controller) {
     final value = controller.value;
@@ -396,11 +390,8 @@ class _ImmersiveVideoPlayerState extends State<ImmersiveVideoPlayer> {
               _buildTapFeedback(),
               _buildProgressBar(controller),
             ],
-            // The mute control is part of the full chrome stage only — it
-            // is hidden alongside caption/progress when chrome is hidden
-            // or socialOnly.
-            if (widget.chromeState == FeedChromeVisibility.full)
-              _buildMuteButton(enabled: ready),
+            // Mute lives at the top of the action rail now (see
+            // FeedActionRail), not as a floating button over the video.
           ],
         ),
       ),
@@ -509,34 +500,6 @@ class _ImmersiveVideoPlayerState extends State<ImmersiveVideoPlayer> {
             playedColor: FeedImmersiveTheme.brandPink,
             bufferedColor: FeedImmersiveTheme.progressBuffered,
             backgroundColor: FeedImmersiveTheme.progressTrack,
-          ),
-        ),
-      ),
-    );
-  }
-
-  Widget _buildMuteButton({required bool enabled}) {
-    final muted = immersiveFeedMuted.value;
-    return Align(
-      alignment: Alignment.bottomRight,
-      child: Padding(
-        // Sit just above the progress bar.
-        padding: const EdgeInsets.only(
-          right: FeedImmersiveTheme.muteControlRightInset,
-          bottom: FeedImmersiveTheme.muteControlBottomInset,
-        ),
-        child: DecoratedBox(
-          decoration: const BoxDecoration(
-            color: FeedImmersiveTheme.overlayControlSoft,
-            shape: BoxShape.circle,
-            boxShadow: FeedImmersiveTheme.mediaControlShadow,
-          ),
-          child: IconButton(
-            tooltip: muted ? 'Unmute' : 'Mute',
-            onPressed: enabled ? _toggleMute : null,
-            color: FeedImmersiveTheme.onMedia,
-            iconSize: FeedImmersiveTheme.iconMd,
-            icon: Icon(muted ? Icons.volume_off : Icons.volume_up),
           ),
         ),
       ),
