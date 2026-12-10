@@ -8,6 +8,7 @@ import 'package:video_player/video_player.dart';
 import '../../../core/media/reel_preloader.dart';
 import '../state/feed_chrome_state_machine.dart';
 import 'feed_immersive_theme.dart';
+import 'fullscreen_seek.dart';
 import 'immersive_audio.dart';
 
 /// Full-screen, TikTok-style autoplay video player.
@@ -27,6 +28,15 @@ import 'immersive_audio.dart';
 /// reveal gesture ([onSurfaceTap]) and do NOT toggle play/pause. When
 /// the chrome reaches `full`, single taps toggle play/pause as before.
 /// Double-tap Like is always forwarded via [onDoubleTapLike].
+///
+/// Fullscreen seek (this player IS the fullscreen view — the full-bleed
+/// immersive feed, as opposed to the inline `FeedVideoPlayer` preview;
+/// there is no separate fullscreen toggle): a double-tap on the left
+/// third rewinds 10s and on the right third forwards 10s, the middle
+/// third still likes, and a slim draggable timeline appears at the
+/// bottom while the chrome is `full` (see `fullscreen_seek.dart`).
+/// No fast-forward/rewind buttons — only the timeline plus the
+/// double-tap zones.
 class ImmersiveVideoPlayer extends StatefulWidget {
   const ImmersiveVideoPlayer({
     super.key,
@@ -80,6 +90,16 @@ class _ImmersiveVideoPlayerState extends State<ImmersiveVideoPlayer> {
   IconData? _tapIcon;
   Timer? _tapIconTimer;
 
+  /// Position of the second tap of a double-tap, used to resolve the
+  /// seek zone (left / middle / right third). Set by
+  /// [onDoubleTapDown], read by [_handleDoubleTap].
+  TapDownDetails? _lastDoubleTapDown;
+
+  /// Seek direction currently flashing its transient "+10s" / "-10s"
+  /// indicator after a double-tap seek; null when no flash is showing.
+  FullscreenSeekZone? _seekFlashZone;
+  Timer? _seekFlashTimer;
+
   bool _lastReportedPlaying = false;
 
   /// Last build-relevant values seen from the controller. `video_player`
@@ -131,6 +151,7 @@ class _ImmersiveVideoPlayerState extends State<ImmersiveVideoPlayer> {
   void dispose() {
     immersiveFeedMuted.removeListener(_onMuteChanged);
     _tapIconTimer?.cancel();
+    _seekFlashTimer?.cancel();
     _playbackStopDebounce?.cancel();
     _disposeController();
     _reportPlayback(false);
@@ -358,6 +379,61 @@ class _ImmersiveVideoPlayerState extends State<ImmersiveVideoPlayer> {
     });
   }
 
+  /// Remember where the double-tap landed; [_handleDoubleTap] resolves
+  /// it to a seek zone once the gesture is confirmed.
+  void _handleDoubleTapDown(TapDownDetails details) {
+    _lastDoubleTapDown = details;
+  }
+
+  /// Double-tap in the fullscreen (immersive) player, resolved by
+  /// thirds of the video width: left third rewinds 10s, right third
+  /// forwards 10s, middle third likes exactly as before.
+  ///
+  /// Seeks clamp to [0, duration] and flash a transient "+10s" / "-10s"
+  /// indicator on the side that was tapped. An edge tap with no usable
+  /// duration seeks nowhere (and does not like — the middle third owns
+  /// the like). The staged single-tap reveal is untouched: this only
+  /// replaces the old unconditional double-tap-like.
+  void _handleDoubleTap() {
+    final controller = _controller;
+    final down = _lastDoubleTapDown;
+    var zone = FullscreenSeekZone.like;
+    if (down != null) {
+      final box = context.findRenderObject() as RenderBox?;
+      final size = context.size;
+      if (box != null && size != null) {
+        final local = box.globalToLocal(down.globalPosition);
+        zone = fullscreenSeekZoneFor(dx: local.dx, width: size.width);
+      }
+    }
+
+    if (zone == FullscreenSeekZone.like ||
+        controller == null ||
+        !_isInitialized) {
+      widget.onDoubleTapLike?.call();
+      return;
+    }
+
+    final duration = controller.value.duration;
+    if (duration <= Duration.zero) return;
+    final delta = zone == FullscreenSeekZone.forward
+        ? kFullscreenSeekStep
+        : -kFullscreenSeekStep;
+    controller.seekTo(
+      clampSeekPosition(controller.value.position, delta, duration),
+    );
+    HapticFeedback.selectionClick();
+    _flashSeekIndicator(zone);
+  }
+
+  void _flashSeekIndicator(FullscreenSeekZone zone) {
+    _seekFlashTimer?.cancel();
+    setState(() => _seekFlashZone = zone);
+    _seekFlashTimer = Timer(FeedImmersiveTheme.motionSeekFlashVisible, () {
+      if (mounted) setState(() => _seekFlashZone = null);
+    });
+  }
+
   /// True once the controller reports it is actively buffering (network stalls).
   bool _isBuffering(VideoPlayerController controller) {
     final value = controller.value;
@@ -373,27 +449,44 @@ class _ImmersiveVideoPlayerState extends State<ImmersiveVideoPlayer> {
     final controller = _controller;
     final ready = controller != null && _isInitialized;
 
-    return GestureDetector(
-      onTap: _handleTap,
-      onDoubleTap: widget.onDoubleTapLike,
-      child: ColoredBox(
-        color: FeedImmersiveTheme.mediaBackdrop,
-        child: Stack(
-          fit: StackFit.expand,
-          children: [
-            if (ready)
-              _buildVideo(controller)
-            else
-              _buildPlaceholder(loading: _hasSource),
-            if (ready && _isBuffering(controller)) _buildBufferingSpinner(),
-            if (ready && widget.chromeState == FeedChromeVisibility.full) ...[
-              _buildTapFeedback(),
-              _buildProgressBar(controller),
-            ],
-            // Mute lives at the top of the action rail now (see
-            // FeedActionRail), not as a floating button over the video.
-          ],
-        ),
+    return ColoredBox(
+      color: FeedImmersiveTheme.mediaBackdrop,
+      child: Stack(
+        fit: StackFit.expand,
+        children: [
+          GestureDetector(
+            onTap: _handleTap,
+            onDoubleTapDown: _handleDoubleTapDown,
+            onDoubleTap: _handleDoubleTap,
+            child: Stack(
+              fit: StackFit.expand,
+              children: [
+                if (ready)
+                  _buildVideo(controller)
+                else
+                  _buildPlaceholder(loading: _hasSource),
+                if (ready && _isBuffering(controller))
+                  _buildBufferingSpinner(),
+                if (ready &&
+                    widget.chromeState == FeedChromeVisibility.full)
+                  _buildTapFeedback(),
+                // Mute lives at the top of the action rail now (see
+                // FeedActionRail), not as a floating button over the video.
+              ],
+            ),
+          ),
+          // Fullscreen seek timeline. A SIBLING of the surface gesture
+          // layer, not a child of it, so a tap/drag on the strip reaches
+          // only the scrubber and never also toggles play/pause via the
+          // surface tap recogniser. Shown only while the chrome is
+          // `full` — the same lifecycle as the caption, top bar and
+          // bottom navigation: the tap that reveals `full` reveals the
+          // timeline with it, and the auto-hide dropping chrome back to
+          // hidden/socialOnly hides it again. No separate timer.
+          if (ready && widget.chromeState == FeedChromeVisibility.full)
+            _buildSeekTimeline(controller),
+          if (_seekFlashZone != null) _buildSeekFlash(),
+        ],
       ),
     );
   }
@@ -487,19 +580,55 @@ class _ImmersiveVideoPlayerState extends State<ImmersiveVideoPlayer> {
     );
   }
 
-  Widget _buildProgressBar(VideoPlayerController controller) {
-    return Align(
-      alignment: Alignment.bottomCenter,
-      child: SizedBox(
-        height: FeedImmersiveTheme.progressTrackHeight,
-        child: VideoProgressIndicator(
-          controller,
-          allowScrubbing: false,
-          padding: EdgeInsets.zero,
-          colors: const VideoProgressColors(
-            playedColor: FeedImmersiveTheme.brandPink,
-            bufferedColor: FeedImmersiveTheme.progressBuffered,
-            backgroundColor: FeedImmersiveTheme.progressTrack,
+  /// Slim draggable seek timeline at the very bottom of the fullscreen
+  /// player, directly above the bottom navigation bar. Its bottom edge
+  /// sits on the safe-area inset and its 24px height clears the caption
+  /// and the action rail (both bottom out 30px above that inset) by 6px,
+  /// so it overlaps no existing control. Replaces the old
+  /// non-scrubbable 3px progress bar: the timeline still shows
+  /// played/buffered progress, and now also seeks (tap or drag) for
+  /// long and short videos alike.
+  Widget _buildSeekTimeline(VideoPlayerController controller) {
+    return Positioned(
+      left: 0,
+      right: 0,
+      bottom: MediaQuery.of(context).padding.bottom,
+      child: FullscreenSeekTimeline(controller: controller),
+    );
+  }
+
+  /// Transient "+10s" / "-10s" pill shown on the side that was
+  /// double-tapped, mid-height so it never covers the rail, the caption
+  /// or the bottom bar. Cleared by [_seekFlashTimer]; never intercepts
+  /// gestures.
+  Widget _buildSeekFlash() {
+    final zone = _seekFlashZone!;
+    final forward = zone == FullscreenSeekZone.forward;
+    return Positioned.fill(
+      child: IgnorePointer(
+        child: Align(
+          alignment: forward ? Alignment.centerRight : Alignment.centerLeft,
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 40),
+            child: Container(
+              key: const Key('fullscreen-seek-flash'),
+              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+              decoration: BoxDecoration(
+                color: FeedImmersiveTheme.overlayControl,
+                borderRadius: BorderRadius.circular(
+                  FeedImmersiveTheme.radiusPill,
+                ),
+              ),
+              child: Text(
+                forward ? '+10s' : '-10s',
+                style: const TextStyle(
+                  color: FeedImmersiveTheme.onMedia,
+                  fontSize: 15,
+                  fontWeight: FontWeight.w800,
+                  shadows: FeedImmersiveTheme.textShadow,
+                ),
+              ),
+            ),
           ),
         ),
       ),

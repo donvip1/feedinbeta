@@ -43,6 +43,8 @@ class ImmersivePostCard extends StatefulWidget {
     this.onAvatar,
     this.onCreatorName,
     this.chromeState = FeedChromeVisibility.full,
+    this.onSurfaceTap,
+    this.onPlaybackChange,
   });
 
   final FeedPost post;
@@ -75,6 +77,18 @@ class ImmersivePostCard extends StatefulWidget {
   /// which groups (caption, action rail) are interactive based on this
   /// value; the immersive surface tap is forwarded through [MediaLayer].
   final FeedChromeVisibility chromeState;
+
+  /// Forwarded to [MediaLayer] so the host pager can drive the chrome
+  /// state machine from a single tap on the immersive surface, and so
+  /// the video player knows the real chrome stage (its seek timeline
+  /// shows only in `full` and its taps are reveal gestures otherwise).
+  /// Previously these were accepted by the pager-facing cards but never
+  /// forwarded here, so the player always saw the default `full`.
+  final void Function(FeedSurfaceTapIntent intent)? onSurfaceTap;
+
+  /// Forwarded to [MediaLayer] so the host knows when the video
+  /// actually starts/stops playing (arms the chrome auto-hide timer).
+  final void Function(bool isPlaying)? onPlaybackChange;
 
   @override
   State<ImmersivePostCard> createState() => _ImmersivePostCardState();
@@ -153,6 +167,9 @@ class _ImmersivePostCardState extends State<ImmersivePostCard> {
                 post: _contentPost,
                 isActive: widget.isActive,
                 onDoubleTapLike: _handleDoubleTapLike,
+                onSurfaceTap: widget.onSurfaceTap,
+                onPlaybackChange: widget.onPlaybackChange,
+                chromeState: widget.chromeState,
               ),
             ),
           ),

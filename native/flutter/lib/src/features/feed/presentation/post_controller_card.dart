@@ -117,6 +117,8 @@ class _PostControllerCardState extends ConsumerState<PostControllerCard> {
       onAvatar: widget.onAvatar,
       onCreatorName: widget.onCreatorName,
       chromeState: widget.chromeState,
+      onSurfaceTap: widget.onSurfaceTap,
+      onPlaybackChange: widget.onPlaybackChange,
     );
   }
 }
