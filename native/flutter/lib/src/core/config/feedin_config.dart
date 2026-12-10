@@ -6,10 +6,20 @@ class FeedinConfig {
   });
 
   static const fromEnvironment = FeedinConfig(
-    supabaseUrl: String.fromEnvironment('FEEDIN_SUPABASE_URL'),
+    supabaseUrl: String.fromEnvironment(
+      'FEEDIN_SUPABASE_URL',
+      defaultValue: 'https://jnegupfltkfybhwpodrr.supabase.co',
+    ),
     supabasePublishableKey: String.fromEnvironment(
       'FEEDIN_SUPABASE_PUBLISHABLE_KEY',
-      defaultValue: String.fromEnvironment('FEEDIN_SUPABASE_ANON_KEY'),
+      defaultValue: String.fromEnvironment(
+        'FEEDIN_SUPABASE_ANON_KEY',
+        // Fallback: the feedin-live publishable key. It is client-safe by
+        // design (the web app ships the same key to every visitor) and lets
+        // builds without --dart-define still reach Supabase. Never put the
+        // service_role key here.
+        defaultValue: 'sb_publishable_dmjrPh9SfBhGO0zeMZ6LMg_7BA4lo8W',
+      ),
     ),
     googleServerClientId: String.fromEnvironment(
       'GOOGLE_SERVER_CLIENT_ID',
