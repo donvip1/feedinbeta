@@ -5,8 +5,16 @@ plugins {
     id("kotlin-android")
     // The Flutter Gradle Plugin must be applied after the Android and Kotlin Gradle plugins.
     id("dev.flutter.flutter-gradle-plugin")
-    // Firebase / Google Services (FCM) — reads android/app/google-services.json.
-    id("com.google.gms.google-services")
+    // NOTE: google-services is intentionally NOT applied here — see below.
+}
+
+// Apply Firebase / Google Services (FCM) only when the config file exists.
+// On the owner's PC google-services.json is present, so FCM works as today.
+// On a clean runner it is gitignored/absent, so the plugin is skipped and
+// the release build proceeds; push stays inactive (main.dart already
+// try/catches Firebase.initializeApp()).
+if (file("google-services.json").exists()) {
+    apply(plugin = "com.google.gms.google-services")
 }
 
 val keystorePropertiesFile = rootProject.file("key.properties")
