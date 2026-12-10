@@ -9,6 +9,8 @@ import '../../core/storage/local_storage_maintenance.dart';
 import '../../data/local/preferences_repository_contract.dart';
 import '../auth/data/auth_repository.dart';
 import '../auth/data/auth_repository_contract.dart';
+import '../updates/app_update_dialog.dart';
+import '../updates/app_update_service.dart';
 import 'app_preferences.dart';
 import 'screens/account_settings_screen.dart';
 import 'screens/appearance_language_screen.dart';
@@ -442,6 +444,24 @@ class _SettingsScreenState extends State<SettingsScreen> {
       children: [
         const SettingsDivider(),
         SettingsNavRow(
+          icon: Icons.system_update,
+          title: 'Check for updates',
+          description: 'See if a newer version of feedIn is available',
+          accent: const Color(0xFFFF3D9A),
+          onTap: () => unawaited(_checkForUpdates()),
+          trailing: _checkingForUpdate
+              ? const SizedBox(
+                  width: 16,
+                  height: 16,
+                  child: CircularProgressIndicator(
+                    strokeWidth: 2,
+                    color: SettingsColors.mutedForeground,
+                  ),
+                )
+              : null,
+        ),
+        const SettingsDivider(),
+        SettingsNavRow(
           icon: Icons.help_outline,
           title: 'Help & about',
           description: 'FAQ, terms, privacy & version',
@@ -450,6 +470,36 @@ class _SettingsScreenState extends State<SettingsScreen> {
         ),
       ],
     );
+  }
+
+  bool _checkingForUpdate = false;
+
+  /// Manual update check from Settings: always runs (bypasses the
+  /// once-a-day throttle) and says so when the app is already current.
+  Future<void> _checkForUpdates() async {
+    if (_checkingForUpdate) return;
+    setState(() => _checkingForUpdate = true);
+    try {
+      final service = AppUpdateService();
+      final result = await service.checkForUpdate(force: true);
+      if (!mounted) return;
+      if (result is AppUpdateAvailable) {
+        await AppUpdateDialog.show(context, result.manifest, service);
+      } else if (result is AppUpdateNotAvailable && result.reason != null) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text(result.reason!)),
+        );
+      }
+    } catch (_) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text("Couldn't reach the update server. Try again later."),
+        ),
+      );
+    } finally {
+      if (mounted) setState(() => _checkingForUpdate = false);
+    }
   }
 }
 

@@ -5,6 +5,7 @@ import '../core/config/feedin_config.dart';
 import '../core/feedin_route_observer.dart';
 import '../features/auth/auth_gate.dart';
 import '../features/auth/data/google_auth_service.dart';
+import '../features/updates/app_update_checker.dart';
 import 'feedin_services.dart';
 
 class FeedinApp extends StatelessWidget {
@@ -90,10 +91,12 @@ class FeedinApp extends StatelessWidget {
             ),
           ),
         ),
-        home: AuthGate(
-          services: services,
-          onGoogleSignIn: (context) =>
-              _signInWithGoogle(context, googleAuth, services),
+        home: AppUpdateChecker(
+          child: AuthGate(
+            services: services,
+            onGoogleSignIn: (context) =>
+                _signInWithGoogle(context, googleAuth, services),
+          ),
         ),
       ),
     );
