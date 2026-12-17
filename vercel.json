@@ -1,1 +1,237 @@
-{"$schema":"https://openapi.vercel.sh/vercel.json","rewrites":[{"destination":"/index.html","source":"/(.*)"}]}
+{
+  "$schema": "https://openapi.vercel.sh/vercel.json",
+  "rewrites": [
+    {
+      "source": "/welcome",
+      "destination": "/index.html"
+    },
+    {
+      "source": "/welcome/:path*",
+      "destination": "/index.html"
+    },
+    {
+      "source": "/auth",
+      "destination": "/index.html"
+    },
+    {
+      "source": "/auth/:path*",
+      "destination": "/index.html"
+    },
+    {
+      "source": "/reset-password",
+      "destination": "/index.html"
+    },
+    {
+      "source": "/reset-password/:path*",
+      "destination": "/index.html"
+    },
+    {
+      "source": "/install",
+      "destination": "/index.html"
+    },
+    {
+      "source": "/install/:path*",
+      "destination": "/index.html"
+    },
+    {
+      "source": "/referral",
+      "destination": "/index.html"
+    },
+    {
+      "source": "/referral/:path*",
+      "destination": "/index.html"
+    },
+    {
+      "source": "/ref",
+      "destination": "/index.html"
+    },
+    {
+      "source": "/ref/:path*",
+      "destination": "/index.html"
+    },
+    {
+      "source": "/feed",
+      "destination": "/index.html"
+    },
+    {
+      "source": "/feed/:path*",
+      "destination": "/index.html"
+    },
+    {
+      "source": "/profile",
+      "destination": "/index.html"
+    },
+    {
+      "source": "/profile/:path*",
+      "destination": "/index.html"
+    },
+    {
+      "source": "/messages",
+      "destination": "/index.html"
+    },
+    {
+      "source": "/messages/:path*",
+      "destination": "/index.html"
+    },
+    {
+      "source": "/friends",
+      "destination": "/index.html"
+    },
+    {
+      "source": "/friends/:path*",
+      "destination": "/index.html"
+    },
+    {
+      "source": "/call",
+      "destination": "/index.html"
+    },
+    {
+      "source": "/call/:path*",
+      "destination": "/index.html"
+    },
+    {
+      "source": "/live",
+      "destination": "/index.html"
+    },
+    {
+      "source": "/live/:path*",
+      "destination": "/index.html"
+    },
+    {
+      "source": "/space",
+      "destination": "/index.html"
+    },
+    {
+      "source": "/space/:path*",
+      "destination": "/index.html"
+    },
+    {
+      "source": "/story",
+      "destination": "/index.html"
+    },
+    {
+      "source": "/story/:path*",
+      "destination": "/index.html"
+    },
+    {
+      "source": "/ai",
+      "destination": "/index.html"
+    },
+    {
+      "source": "/ai/:path*",
+      "destination": "/index.html"
+    },
+    {
+      "source": "/verify",
+      "destination": "/index.html"
+    },
+    {
+      "source": "/verify/:path*",
+      "destination": "/index.html"
+    },
+    {
+      "source": "/groups",
+      "destination": "/index.html"
+    },
+    {
+      "source": "/groups/:path*",
+      "destination": "/index.html"
+    },
+    {
+      "source": "/wallet",
+      "destination": "/index.html"
+    },
+    {
+      "source": "/wallet/:path*",
+      "destination": "/index.html"
+    },
+    {
+      "source": "/p2p",
+      "destination": "/index.html"
+    },
+    {
+      "source": "/p2p/:path*",
+      "destination": "/index.html"
+    },
+    {
+      "source": "/saved",
+      "destination": "/index.html"
+    },
+    {
+      "source": "/saved/:path*",
+      "destination": "/index.html"
+    },
+    {
+      "source": "/music",
+      "destination": "/index.html"
+    },
+    {
+      "source": "/music/:path*",
+      "destination": "/index.html"
+    },
+    {
+      "source": "/promotions",
+      "destination": "/index.html"
+    },
+    {
+      "source": "/promotions/:path*",
+      "destination": "/index.html"
+    },
+    {
+      "source": "/promote",
+      "destination": "/index.html"
+    },
+    {
+      "source": "/promote/:path*",
+      "destination": "/index.html"
+    },
+    {
+      "source": "/moderation",
+      "destination": "/index.html"
+    },
+    {
+      "source": "/moderation/:path*",
+      "destination": "/index.html"
+    },
+    {
+      "source": "/ads",
+      "destination": "/index.html"
+    },
+    {
+      "source": "/ads/:path*",
+      "destination": "/index.html"
+    },
+    {
+      "source": "/notifications",
+      "destination": "/index.html"
+    },
+    {
+      "source": "/notifications/:path*",
+      "destination": "/index.html"
+    },
+    {
+      "source": "/settings",
+      "destination": "/index.html"
+    },
+    {
+      "source": "/settings/:path*",
+      "destination": "/index.html"
+    },
+    {
+      "source": "/admin",
+      "destination": "/index.html"
+    },
+    {
+      "source": "/admin/:path*",
+      "destination": "/index.html"
+    },
+    {
+      "source": "/creator",
+      "destination": "/index.html"
+    },
+    {
+      "source": "/creator/:path*",
+      "destination": "/index.html"
+    }
+  ]
+}
